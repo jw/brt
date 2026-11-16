@@ -1,5 +1,6 @@
 use super::Component;
 use crate::action::Action;
+use crate::components::cpu::CpuComponent;
 use crate::components::fps::FpsCounter;
 use crate::components::uptime::UptimeWidget;
 use color_eyre::Result;
@@ -9,6 +10,7 @@ use ratatui::prelude::*;
 pub struct Footer<'a> {
     fps: FpsCounter<'a>,
     up: UptimeWidget<'a>,
+    cpu: CpuComponent,
 }
 
 impl Component for Footer<'_> {
@@ -21,6 +23,9 @@ impl Component for Footer<'_> {
             Action::Render => {
                 let _ = self.fps.update(Action::Render);
             }
+            Action::Update(since) => {
+                let _ = self.cpu.update(Action::Update(since));
+            }
             _ => {}
         }
         Ok(None)
@@ -30,7 +35,7 @@ impl Component for Footer<'_> {
             .direction(Direction::Vertical)
             .constraints(vec![Constraint::Min(0), Constraint::Length(1)])
             .areas(area);
-        let [left, _, right] = Layout::horizontal(vec![
+        let [left, center, right] = Layout::horizontal(vec![
             Constraint::Percentage(40),
             Constraint::Percentage(20),
             Constraint::Percentage(40),
@@ -39,6 +44,8 @@ impl Component for Footer<'_> {
 
         let paragraph = self.up.widget.clone().left_aligned();
         frame.render_widget(paragraph, left);
+
+        self.cpu.draw(frame, center)?;
 
         let paragraph = self.fps.widget.clone().right_aligned();
         frame.render_widget(paragraph, right);
