@@ -10,7 +10,7 @@ use directories::ProjectDirs;
 use lazy_static::lazy_static;
 use ratatui::style::{Color, Modifier, Style};
 use serde::{de::Deserializer, Deserialize};
-use tracing::error;
+use tracing::info;
 
 const CONFIG: &str = include_str!("../.config/config.json5");
 
@@ -71,7 +71,7 @@ impl Config {
             }
         }
         if !found_config {
-            error!("No configuration file found. Application may not behave as expected");
+            info!("No user configuration file found; using built-in defaults");
         }
 
         let mut cfg: Self = builder.build()?.try_deserialize()?;
