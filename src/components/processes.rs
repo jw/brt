@@ -1,3 +1,4 @@
+use super::graph::braille_graph;
 use super::Component;
 use crate::action::Action;
 use color_eyre::Result;
@@ -120,41 +121,11 @@ fn cpu_percentage(
 // this duration, trading a little responsiveness for much finer steps.
 const CPU_WINDOW: Duration = Duration::from_secs(1);
 
-// ~4s of trend at the 200ms Action::Update cadence, rendered as half as
-// many Braille characters (two samples per character, see cpu_graph).
-const CPU_HISTORY_LEN: usize = 20;
-
-// Unicode Braille Patterns: each codepoint is 0x2800 | bits, with dots
-// arranged in a 2-wide x 4-tall grid:
-//   row0: left=0x01  right=0x08
-//   row1: left=0x02  right=0x10
-//   row2: left=0x04  right=0x20
-//   row3: left=0x40  right=0x80
-// Indexed by a 0..=4 bar height, filling dots bottom-up (row3 first) so a
-// column reads as a little bar chart rather than a single dot.
-const LEFT_DOTS: [u8; 5] = [0x00, 0x40, 0x44, 0x46, 0x47];
-const RIGHT_DOTS: [u8; 5] = [0x00, 0x80, 0xA0, 0xB0, 0xB8];
-
-fn dot_height(pct: f64) -> usize {
-    ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round() as usize
-}
-
-/// Renders a CPU%-over-time history as Braille bar-graph characters, two
-/// samples (older, newer) packed per character for double the horizontal
-/// density of a one-sample-per-character scheme.
-fn cpu_graph(history: &VecDeque<f64>) -> String {
-    history
-        .iter()
-        .copied()
-        .collect::<Vec<_>>()
-        .chunks(2)
-        .map(|pair| {
-            let left = LEFT_DOTS[dot_height(pair[0])];
-            let right = pair.get(1).map_or(0, |&p| RIGHT_DOTS[dot_height(p)]);
-            char::from_u32(0x2800 | left as u32 | right as u32).unwrap()
-        })
-        .collect()
-}
+// ~10s of trend at one sample per second (see the history-recording code
+// in Action::Update, gated on cpu_window_anchor's CPU_WINDOW rollover),
+// rendered as half as many Braille characters (two samples per character,
+// see cpu_graph) — issue #66.
+const CPU_HISTORY_LEN: usize = 10;
 
 #[derive(Default)]
 pub struct ProcessesComponent {
@@ -221,7 +192,14 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
                 .style(special_style)
                 .alignment(Alignment::Right),
         ),
-        Cell::new(cpu_graph(cpu_history)).style(special_style),
+        Cell::new(
+            // Right-aligned so the newest sample (always the graph's last
+            // character) stays flush against the column's right edge even
+            // before history fills up, instead of a short string sitting
+            // flush left with blank trailing space.
+            Line::from(braille_graph(cpu_history)).alignment(Alignment::Right),
+        )
+        .style(special_style),
         Cell::new(
             Line::from(format!("{:.1}", process.cpu))
                 .style(special_style)
@@ -324,6 +302,11 @@ impl Component for ProcessesComponent {
                                     if *anchor_elapsed >= CPU_WINDOW {
                                         *anchor_ticks = process.cpu_ticks;
                                         *anchor_elapsed = Duration::ZERO;
+                                        // The window rolling over is also our
+                                        // once-per-second cadence for the history
+                                        // graph (see issue #66) — the Cpu% figure
+                                        // itself keeps refreshing every tick above.
+                                        self.record_cpu_history(process.pid, process.cpu);
                                     }
                                 }
                                 None => {
@@ -333,7 +316,6 @@ impl Component for ProcessesComponent {
                                         .insert(process.pid, (process.cpu_ticks, Duration::ZERO));
                                 }
                             }
-                            self.record_cpu_history(process.pid, process.cpu);
                         }
                         let live_pids: HashSet<i32> =
                             processes.iter().map(|process| process.pid).collect();
@@ -414,7 +396,7 @@ impl Component for ProcessesComponent {
             Constraint::Percentage(5),
             Constraint::Percentage(5),
             Constraint::Length(7),
-            Constraint::Length(10),
+            Constraint::Length(5),
             Constraint::Length(5),
         ];
 
@@ -453,6 +435,36 @@ mod tests {
             state,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn graph_column_stays_flush_right_before_history_fills_up() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        // Only 4 of the column's 10-sample capacity filled in, rendering
+        // as 2 Braille characters in a 5-character-wide column.
+        let history = VecDeque::from([10.0, 20.0, 30.0, 40.0]);
+        let graph = braille_graph(&history);
+        assert_eq!(graph.chars().count(), 2);
+
+        let mut terminal = Terminal::new(TestBackend::new(5, 1)).unwrap();
+        terminal
+            .draw(|frame| {
+                let cell = Cell::new(Line::from(graph.clone()).alignment(Alignment::Right));
+                let table = Table::new([Row::new([cell])], [Constraint::Length(5)]);
+                frame.render_widget(table, frame.area());
+            })
+            .unwrap();
+
+        let rendered: String = (0..5)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert_eq!(
+            rendered,
+            format!("   {graph}"),
+            "the short graph should sit flush against the right edge, not the left"
+        );
     }
 
     #[test]
@@ -533,33 +545,6 @@ mod tests {
     }
 
     #[test]
-    fn cpu_graph_renders_a_full_pair_at_the_extremes() {
-        let history = VecDeque::from([0.0, 100.0]);
-
-        let graph = cpu_graph(&history);
-
-        assert_eq!(graph, char::from_u32(0x28B8).unwrap().to_string());
-    }
-
-    #[test]
-    fn cpu_graph_renders_mid_range_levels() {
-        let history = VecDeque::from([25.0, 75.0]);
-
-        let graph = cpu_graph(&history);
-
-        assert_eq!(graph, char::from_u32(0x28F0).unwrap().to_string());
-    }
-
-    #[test]
-    fn cpu_graph_renders_a_trailing_unpaired_sample_with_only_its_left_dots() {
-        let history = VecDeque::from([50.0]);
-
-        let graph = cpu_graph(&history);
-
-        assert_eq!(graph, char::from_u32(0x2844).unwrap().to_string());
-    }
-
-    #[test]
     fn record_cpu_history_keeps_only_the_most_recent_samples() {
         let mut component = ProcessesComponent::default();
 
@@ -635,6 +620,10 @@ mod tests {
             (0, Duration::from_millis(300)),
             "anchor ticks should stay put and elapsed should accumulate until CPU_WINDOW is reached"
         );
+        assert!(
+            !component.cpu_history.contains_key(&1),
+            "the history graph should only gain a sample once per second (issue #66), not every tick"
+        );
     }
 
     #[test]
@@ -658,6 +647,11 @@ mod tests {
             component.cpu_window_anchor[&1],
             (42, Duration::ZERO),
             "crossing CPU_WINDOW should re-anchor on the current ticks and restart the elapsed clock"
+        );
+        assert_eq!(
+            component.cpu_history[&1].len(),
+            1,
+            "crossing CPU_WINDOW should record exactly one history sample (issue #66)"
         );
     }
 
