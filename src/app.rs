@@ -1,6 +1,6 @@
 use color_eyre::Result;
 use crossterm::event::KeyEvent;
-use ratatui::prelude::Rect;
+use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
@@ -11,7 +11,7 @@ use crate::components::header::Header;
 use crate::components::processes::ProcessesComponent;
 use crate::{
     action::Action,
-    components::Component,
+    components::{Component, RowSize},
     config::Config,
     tui::{Event, Tui},
 };
@@ -20,7 +20,10 @@ pub struct App {
     config: Config,
     tick_rate: f64,
     frame_rate: f64,
-    components: Vec<Box<dyn Component>>,
+    header: Header<'static>,
+    processes: ProcessesComponent,
+    debug: DebugPanel,
+    footer: Footer<'static>,
     should_quit: bool,
     should_suspend: bool,
     mode: Mode,
@@ -41,12 +44,10 @@ impl App {
         Ok(Self {
             tick_rate,
             frame_rate,
-            components: vec![
-                Box::new(Header::default()),
-                Box::new(ProcessesComponent::default()),
-                Box::new(Footer::default()),
-                Box::new(DebugPanel::default()),
-            ],
+            header: Header::default(),
+            processes: ProcessesComponent::default(),
+            debug: DebugPanel::default(),
+            footer: Footer::default(),
             should_quit: false,
             should_suspend: false,
             config,
@@ -64,13 +65,15 @@ impl App {
             .frame_rate(self.frame_rate);
         tui.enter()?;
 
-        for component in self.components.iter_mut() {
-            component.register_action_handler(self.action_tx.clone())?;
+        let action_tx = self.action_tx.clone();
+        for component in self.components_mut() {
+            component.register_action_handler(action_tx.clone())?;
         }
-        for component in self.components.iter_mut() {
-            component.register_config_handler(self.config.clone())?;
+        let config = self.config.clone();
+        for component in self.components_mut() {
+            component.register_config_handler(config.clone())?;
         }
-        for component in self.components.iter_mut() {
+        for component in self.components_mut() {
             component.init(tui.size()?)?;
         }
 
@@ -107,7 +110,7 @@ impl App {
             Event::Key(key) => self.handle_key_event(key)?,
             _ => {}
         }
-        for component in self.components.iter_mut() {
+        for component in self.components_mut() {
             if let Some(action) = component.handle_events(Some(event.clone()))? {
                 action_tx.send(action)?;
             }
@@ -159,13 +162,23 @@ impl App {
                 Action::Render => self.render(tui)?,
                 _ => {}
             }
-            for component in self.components.iter_mut() {
+            let action_tx = self.action_tx.clone();
+            for component in self.components_mut() {
                 if let Some(action) = component.update(action.clone())? {
-                    self.action_tx.send(action)?
+                    action_tx.send(action)?
                 };
             }
         }
         Ok(())
+    }
+
+    fn components_mut(&mut self) -> [&mut dyn Component; 4] {
+        [
+            &mut self.header,
+            &mut self.processes,
+            &mut self.debug,
+            &mut self.footer,
+        ]
     }
 
     fn handle_resize(&mut self, tui: &mut Tui, w: u16, h: u16) -> Result<()> {
@@ -175,15 +188,163 @@ impl App {
     }
 
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
+        let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            for component in self.components.iter_mut() {
-                if let Err(err) = component.draw(frame, frame.area()) {
-                    let _ = self
-                        .action_tx
-                        .send(Action::Error(format!("Failed to draw: {err:?}")));
+            let [header_area, processes_area, debug_area, footer_area] = layout_rows(
+                frame.area(),
+                [
+                    self.header.row_size(),
+                    self.processes.row_size(),
+                    self.debug.row_size(),
+                    self.footer.row_size(),
+                ],
+            );
+            for (component, area) in [
+                (&mut self.header as &mut dyn Component, header_area),
+                (&mut self.processes as &mut dyn Component, processes_area),
+                (&mut self.debug as &mut dyn Component, debug_area),
+                (&mut self.footer as &mut dyn Component, footer_area),
+            ] {
+                if let Err(err) = component.draw(frame, area) {
+                    let _ = action_tx.send(Action::Error(format!("Failed to draw: {err:?}")));
                 }
             }
         })?;
         Ok(())
+    }
+}
+
+/// Resolves each row's `RowSize` into a `Rect`, splitting `area` top to
+/// bottom. Fixed rows (`percent == 0`) get exactly `min`; flexible rows
+/// share the rest by weight (`percent`), then get clamped to their own
+/// `min`/`max` and the layout is re-run once so the still-flexible rows
+/// absorb the difference. One clamp-and-reflow pass, not a full iterative
+/// solver — enough for a handful of rows each hitting at most one bound.
+fn layout_rows<const N: usize>(area: Rect, sizes: [RowSize; N]) -> [Rect; N] {
+    let constraints = |overrides: &[Option<u16>; N]| -> Vec<Constraint> {
+        sizes
+            .iter()
+            .zip(overrides)
+            .map(|(size, &clamped)| match clamped {
+                Some(height) => Constraint::Length(height),
+                None if size.percent == 0 => Constraint::Length(size.min),
+                None => Constraint::Fill(size.percent),
+            })
+            .collect()
+    };
+
+    let no_overrides = [None; N];
+    let areas: [Rect; N] = Layout::vertical(constraints(&no_overrides)).areas(area);
+
+    let mut overrides = no_overrides;
+    let mut needs_reflow = false;
+    for (i, size) in sizes.iter().enumerate() {
+        if size.percent == 0 {
+            continue;
+        }
+        let height = areas[i].height;
+        let clamped = height.max(size.min).min(size.max.unwrap_or(u16::MAX));
+        if clamped != height {
+            overrides[i] = Some(clamped);
+            needs_reflow = true;
+        }
+    }
+
+    if needs_reflow {
+        Layout::vertical(constraints(&overrides)).areas(area)
+    } else {
+        areas
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_debug_row_collapses_to_zero_height() {
+        let area = Rect::new(0, 0, 80, 24);
+        let sizes = [
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            }, // header
+            RowSize {
+                min: 3,
+                max: None,
+                percent: 100,
+            }, // processes
+            RowSize {
+                min: 0,
+                max: Some(0),
+                percent: 0,
+            }, // debug, hidden
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            }, // footer
+        ];
+
+        let areas = layout_rows(area, sizes);
+
+        assert_eq!(areas[2].height, 0);
+    }
+
+    #[test]
+    fn shown_debug_row_gets_its_fixed_height() {
+        let area = Rect::new(0, 0, 80, 24);
+        let sizes = [
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            },
+            RowSize {
+                min: 3,
+                max: None,
+                percent: 100,
+            },
+            RowSize {
+                min: 8,
+                max: Some(8),
+                percent: 0,
+            }, // debug, shown
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            },
+        ];
+
+        let areas = layout_rows(area, sizes);
+
+        assert_eq!(areas[2].height, 8);
+    }
+
+    #[test]
+    fn a_flexible_row_capped_by_max_gives_its_leftover_to_the_other_flexible_row() {
+        let area = Rect::new(0, 0, 80, 20);
+        let sizes = [
+            RowSize {
+                min: 0,
+                max: Some(5),
+                percent: 50,
+            },
+            RowSize {
+                min: 0,
+                max: None,
+                percent: 50,
+            },
+        ];
+
+        let areas = layout_rows(area, sizes);
+
+        assert_eq!(areas[0].height, 5, "capped at its max");
+        assert_eq!(
+            areas[1].height, 15,
+            "the uncapped row should absorb what the capped one gave up"
+        );
     }
 }

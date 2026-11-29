@@ -129,4 +129,24 @@ pub trait Component {
     ///
     /// * `Result<()>` - An Ok result or an error.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()>;
+
+    /// How this component wants to be sized as a row in `App`'s vertical
+    /// layout. `percent == 0` means a fixed row that always wants exactly
+    /// `min`; `percent > 0` means a flexible row wanting that share of
+    /// whatever space is left, optionally clamped by `min`/`max`. The
+    /// default suits any fixed single-line row (`Header`, `Footer`, ...).
+    fn row_size(&self) -> RowSize {
+        RowSize {
+            min: 1,
+            max: Some(1),
+            percent: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowSize {
+    pub min: u16,
+    pub max: Option<u16>,
+    pub percent: u16,
 }

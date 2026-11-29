@@ -31,16 +31,12 @@ impl Component for Footer<'_> {
         Ok(None)
     }
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let [_, bottom] = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints(vec![Constraint::Min(0), Constraint::Length(1)])
-            .areas(area);
         let [left, center, right] = Layout::horizontal(vec![
             Constraint::Percentage(40),
             Constraint::Percentage(20),
             Constraint::Percentage(40),
         ])
-        .areas(bottom);
+        .areas(area);
 
         let paragraph = self.up.widget.clone().left_aligned();
         frame.render_widget(paragraph, left);

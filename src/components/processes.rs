@@ -1,10 +1,10 @@
 use super::graph::braille_graph;
-use super::Component;
+use super::{Component, RowSize};
 use crate::action::Action;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use procfs::process::{all_processes, Process};
-use ratatui::layout::{Constraint, Layout, Margin, Rect, Size};
+use ratatui::layout::{Constraint, Margin, Rect, Size};
 use ratatui::prelude::{Alignment, Color, Line, Modifier, Style};
 use ratatui::widgets::{
     Block, BorderType, Borders, Cell, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table,
@@ -349,15 +349,8 @@ impl Component for ProcessesComponent {
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let [_, layout, _] = Layout::vertical([
-            Constraint::Length(1),                                   // brt and battery
-            Constraint::Fill(frame.area().height.saturating_sub(2)), // the process table
-            Constraint::Length(1),                                   // debug line
-        ])
-        .areas(area);
-
         // used by the PageUp and PageDown action
-        self.height = layout.height.saturating_sub(4) as i64;
+        self.height = area.height.saturating_sub(4) as i64;
 
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
@@ -416,14 +409,14 @@ impl Component for ProcessesComponent {
             .header(header)
             .row_highlight_style(selected_row_style);
 
-        frame.render_stateful_widget(table, layout, &mut self.state);
+        frame.render_stateful_widget(table, area, &mut self.state);
         // horizontal: 0 keeps the scrollbar's right edge on the border
         // column itself, not one column further in — inset by 1 here
         // landed it on top of the table's last real column (Cpu%),
         // silently eating each row's last character (see issue #67).
         frame.render_stateful_widget(
             scrollbar,
-            layout.inner(Margin {
+            area.inner(Margin {
                 vertical: 1,
                 horizontal: 0,
             }),
@@ -431,6 +424,14 @@ impl Component for ProcessesComponent {
         );
 
         Ok(())
+    }
+
+    fn row_size(&self) -> RowSize {
+        RowSize {
+            min: 3,
+            max: None,
+            percent: 100,
+        }
     }
 }
 

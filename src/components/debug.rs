@@ -1,4 +1,4 @@
-use super::Component;
+use super::{Component, RowSize};
 use crate::action::Action;
 use crate::config::Config;
 use crate::logging::LogBuffer;
@@ -7,23 +7,9 @@ use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Paragraph};
 
-/// A centered sub-rect covering `percent_x`/`percent_y` of `area`, the
-/// standard ratatui popup recipe.
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let [_, vertical, _] = Layout::vertical([
-        Constraint::Percentage((100 - percent_y) / 2),
-        Constraint::Percentage(percent_y),
-        Constraint::Percentage((100 - percent_y) / 2),
-    ])
-    .areas(area);
-    let [_, horizontal, _] = Layout::horizontal([
-        Constraint::Percentage((100 - percent_x) / 2),
-        Constraint::Percentage(percent_x),
-        Constraint::Percentage((100 - percent_x) / 2),
-    ])
-    .areas(vertical);
-    horizontal
-}
+// Enough rows for a handful of recent log lines without eating too much of
+// the screen from the flexible Processes row above it.
+const DEBUG_PANEL_HEIGHT: u16 = 8;
 
 #[derive(Default)]
 pub struct DebugPanel {
@@ -49,11 +35,26 @@ impl Component for DebugPanel {
         if !self.visible {
             return Ok(());
         }
-        let area = centered_rect(70, 60, area);
         let block = Block::bordered().title("Debug");
         let paragraph = Paragraph::new(self.log.lines().join("\n")).block(block);
         frame.render_widget(paragraph, area);
         Ok(())
+    }
+
+    fn row_size(&self) -> RowSize {
+        if self.visible {
+            RowSize {
+                min: DEBUG_PANEL_HEIGHT,
+                max: Some(DEBUG_PANEL_HEIGHT),
+                percent: 0,
+            }
+        } else {
+            RowSize {
+                min: 0,
+                max: Some(0),
+                percent: 0,
+            }
+        }
     }
 }
 
@@ -97,5 +98,18 @@ mod tests {
         panel.update(Action::Tick).unwrap();
 
         assert!(!panel.visible);
+    }
+
+    #[test]
+    fn row_size_collapses_to_zero_when_hidden_and_reserves_space_when_shown() {
+        let hidden = DebugPanel::default();
+        assert_eq!(hidden.row_size().max, Some(0));
+
+        let shown = DebugPanel {
+            visible: true,
+            ..Default::default()
+        };
+        assert_eq!(shown.row_size().min, DEBUG_PANEL_HEIGHT);
+        assert_eq!(shown.row_size().max, Some(DEBUG_PANEL_HEIGHT));
     }
 }
