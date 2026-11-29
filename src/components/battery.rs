@@ -11,10 +11,14 @@ use ratatui::widgets::Paragraph;
 use std::str::FromStr;
 use tracing::{error, warn};
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct BatteryComponent<'a> {
     pub line: Line<'a>,
     refresh_attempts: u32,
+    // Cached across ticks: battery::Manager::new() opens OS battery
+    // enumeration (sysfs/udev); recreating it every tick was needless
+    // overhead, worse at a raised --tick-rate.
+    manager: Option<battery::Manager>,
 }
 
 static BATTERY_STATE_SYMBOL_UNKNOWN: &str = "?";
@@ -94,7 +98,10 @@ impl Component for BatteryComponent<'_> {
         match action {
             Action::Tick => {
                 self.refresh_attempts += 1;
-                let manager = battery::Manager::new()?;
+                if self.manager.is_none() {
+                    self.manager = Some(battery::Manager::new()?);
+                }
+                let manager = self.manager.as_ref().unwrap();
                 let battery = match manager.batteries()?.next() {
                     Some(Ok(battery)) => battery,
                     Some(Err(_)) => {
@@ -141,6 +148,23 @@ mod tests {
         assert_eq!(
             battery.refresh_attempts, 1,
             "Tick should query battery hardware"
+        );
+    }
+
+    #[test]
+    fn battery_manager_is_reused_across_ticks_instead_of_recreated() {
+        let mut battery = BatteryComponent::default();
+
+        battery.update(Action::Tick).unwrap();
+        assert!(
+            battery.manager.is_some(),
+            "first tick should create a manager"
+        );
+
+        battery.update(Action::Tick).unwrap();
+        assert_eq!(
+            battery.refresh_attempts, 2,
+            "later ticks should keep refreshing using the cached manager"
         );
     }
 }
