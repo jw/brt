@@ -1,14 +1,27 @@
 use clap::Parser;
 
+// A zero, negative, infinite or NaN rate turns into a non-finite
+// `Duration` in tui.rs's `interval()` calls, which panics (issue: "brt
+// --tick-rate 0 crashes brt"). Reject those here instead, with a normal
+// clap error, before the app starts.
+fn positive_finite(raw: &str) -> Result<f64, String> {
+    let value: f64 = raw.parse().map_err(|_| format!("`{raw}` isn't a number"))?;
+    if value > 0.0 && value.is_finite() {
+        Ok(value)
+    } else {
+        Err(format!("must be a positive, finite number, got `{raw}`"))
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(author, version = version(), about)]
 pub struct Cli {
     /// Tick rate, i.e. number of ticks per second
-    #[arg(short, long, value_name = "FLOAT", default_value_t = 1.0)]
+    #[arg(short, long, value_name = "FLOAT", default_value_t = 1.0, value_parser = positive_finite)]
     pub tick_rate: f64,
 
     /// Frame rate, i.e. number of frames per second
-    #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0)]
+    #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0, value_parser = positive_finite)]
     pub frame_rate: f64,
 }
 
@@ -39,5 +52,10 @@ mod tests {
             cli.tick_rate,
             1.0 / cli.tick_rate
         );
+    }
+
+    #[test]
+    fn tick_rate_of_zero_is_rejected_instead_of_crashing_later() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "0"]).is_err());
     }
 }
