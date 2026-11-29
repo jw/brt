@@ -102,3 +102,33 @@ pub fn init(debug: bool) -> Result<()> {
         .try_init()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn write_trims_to_capacity_dropping_the_oldest_lines() {
+        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+
+        // One write_all call per line, matching how tracing_subscriber's
+        // fmt layer actually calls this Writer: the whole formatted line
+        // at once, not piece-by-piece like `writeln!` would.
+        for i in 0..(LOG_BUFFER_CAPACITY + 5) {
+            buffer.write_all(format!("line {i}\n").as_bytes()).unwrap();
+        }
+
+        let lines = buffer.lines();
+        assert_eq!(lines.len(), LOG_BUFFER_CAPACITY);
+        assert_eq!(
+            lines.first(),
+            Some(&"line 5".to_string()),
+            "the oldest 5 lines should have been dropped"
+        );
+        assert_eq!(
+            lines.last(),
+            Some(&format!("line {}", LOG_BUFFER_CAPACITY + 4))
+        );
+    }
+}
