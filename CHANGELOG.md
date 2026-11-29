@@ -25,4 +25,4 @@
 - ✨ Add a per-process CPU%-over-time Braille graph beside the Cpu% column
 - ✨ Simplify --version to just the version, with the git describe suffix shown only when present
 - 🐛 Clean up the panic handler: drop the duplicate release-mode trace and the Tui-constructing terminal restore
-- 👷 Pin crate-ci/typos CI action to v1 instead of floating @master
+- 👷 Pin crate-ci/typos CI action to v1 instead of floating `@master`
