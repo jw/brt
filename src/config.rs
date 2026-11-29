@@ -448,6 +448,20 @@ mod tests {
 
     use super::*;
 
+    // Config::new() resolves its config directory from the BRT_CONFIG env
+    // var via a lazy_static (CONFIG_FOLDER), cached for the rest of the
+    // process. Point it at an empty temp dir before either test below
+    // calls Config::new(), so they don't depend on whatever real config
+    // directory happens to exist on the machine running `cargo test`.
+    fn use_isolated_config_dir() {
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(|| {
+            let dir = std::env::temp_dir().join("brt-test-config");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::env::set_var("BRT_CONFIG", dir);
+        });
+    }
+
     #[test]
     fn test_parse_style_default() {
         let style = parse_style("");
@@ -497,6 +511,7 @@ mod tests {
 
     #[test]
     fn test_config() -> Result<()> {
+        use_isolated_config_dir();
         let c = Config::new()?;
         assert_eq!(
             c.keybindings
@@ -511,6 +526,7 @@ mod tests {
 
     #[test]
     fn debug_defaults_to_false_when_no_config_file_is_present() {
+        use_isolated_config_dir();
         let c = Config::new().unwrap();
         assert_eq!(
             c.config.debug, false,
