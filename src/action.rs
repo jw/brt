@@ -16,6 +16,5 @@ pub enum Action {
     PageDown,
     ClearScreen,
     Error(String),
-    Help,
     ToggleDebug,
 }
