@@ -20,6 +20,8 @@ pub struct AppConfig {
     pub data_dir: PathBuf,
     #[serde(default)]
     pub config_dir: PathBuf,
+    #[serde(default)]
+    pub debug: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -53,13 +55,7 @@ impl Config {
             .set_default("data_dir", data_dir.to_str().unwrap())?
             .set_default("config_dir", config_dir.to_str().unwrap())?;
 
-        let config_files = [
-            ("config.json5", config::FileFormat::Json5),
-            ("config.json", config::FileFormat::Json),
-            ("config.yaml", config::FileFormat::Yaml),
-            ("config.toml", config::FileFormat::Toml),
-            ("config.ini", config::FileFormat::Ini),
-        ];
+        let config_files = [("brt.toml", config::FileFormat::Toml)];
         let mut found_config = false;
         for (file, format) in &config_files {
             let source = config::File::from(config_dir.join(file))
@@ -511,6 +507,15 @@ mod tests {
             &Action::Quit
         );
         Ok(())
+    }
+
+    #[test]
+    fn debug_defaults_to_false_when_no_config_file_is_present() {
+        let c = Config::new().unwrap();
+        assert_eq!(
+            c.config.debug, false,
+            "no brt.toml exists in the test environment, so the built-in default should apply"
+        );
     }
 
     #[test]
