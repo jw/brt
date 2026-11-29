@@ -16,7 +16,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::mpsc::{Receiver as ThreadReceiver, Sender as ThreadSender};
 use std::thread;
 use std::time::Duration;
-use tracing::info;
+use tracing::{error, info};
 use uzers::get_user_by_uid;
 
 #[allow(dead_code)]
@@ -222,16 +222,26 @@ pub fn create_rows<'a>(
     rows
 }
 
-pub fn get_all_processes() -> Vec<BrtProcess> {
+// `None` means this scan failed (e.g. /proc briefly unreadable); the
+// caller should just skip this cycle rather than crash or wipe out the
+// last known process list.
+pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     info!("Getting all processes...");
+    let entries = match all_processes() {
+        Ok(entries) => entries,
+        Err(err) => {
+            error!("Could not get processes: {err:?}");
+            return None;
+        }
+    };
     let mut processes = Vec::new();
-    for p in all_processes().expect("Could not get processes").flatten() {
+    for p in entries.flatten() {
         if let Ok(process) = BrtProcess::try_from(p) {
             processes.push(process);
         }
     }
     info!("{} processes found.", processes.len());
-    processes
+    Some(processes)
 }
 
 // Matches tui.rs's `component_interval` cadence, which is how often
@@ -241,9 +251,10 @@ const PROCESS_SCAN_INTERVAL: Duration = Duration::from_millis(200);
 
 fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>) {
     loop {
-        let processes = get_all_processes();
-        if thread_tx.send(processes).is_err() {
-            break;
+        if let Some(processes) = get_all_processes() {
+            if thread_tx.send(processes).is_err() {
+                break;
+            }
         }
         thread::sleep(PROCESS_SCAN_INTERVAL);
     }
