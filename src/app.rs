@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
+use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
 use crate::components::footer::Footer;
 use crate::components::header::Header;
@@ -21,6 +22,7 @@ pub struct App {
     tick_rate: f64,
     frame_rate: f64,
     header: Header<'static>,
+    cpu: CpuComponent,
     processes: ProcessesComponent,
     debug: DebugPanel,
     footer: Footer<'static>,
@@ -45,6 +47,7 @@ impl App {
             tick_rate,
             frame_rate,
             header: Header::default(),
+            cpu: CpuComponent::default(),
             processes: ProcessesComponent::default(),
             debug: DebugPanel::default(),
             footer: Footer::default(),
@@ -172,9 +175,10 @@ impl App {
         Ok(())
     }
 
-    fn components_mut(&mut self) -> [&mut dyn Component; 4] {
+    fn components_mut(&mut self) -> [&mut dyn Component; 5] {
         [
             &mut self.header,
+            &mut self.cpu,
             &mut self.processes,
             &mut self.debug,
             &mut self.footer,
@@ -190,10 +194,11 @@ impl App {
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            let [header_area, processes_area, debug_area, footer_area] = layout_rows(
+            let [header_area, cpu_area, processes_area, debug_area, footer_area] = layout_rows(
                 frame.area(),
                 [
                     self.header.row_size(),
+                    self.cpu.row_size(),
                     self.processes.row_size(),
                     self.debug.row_size(),
                     self.footer.row_size(),
@@ -201,6 +206,7 @@ impl App {
             );
             for (component, area) in [
                 (&mut self.header as &mut dyn Component, header_area),
+                (&mut self.cpu as &mut dyn Component, cpu_area),
                 (&mut self.processes as &mut dyn Component, processes_area),
                 (&mut self.debug as &mut dyn Component, debug_area),
                 (&mut self.footer as &mut dyn Component, footer_area),
