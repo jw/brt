@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
+use crate::components::debug::DebugPanel;
 use crate::components::footer::Footer;
 use crate::components::header::Header;
 use crate::components::processes::ProcessesComponent;
@@ -44,6 +45,7 @@ impl App {
                 Box::new(Header::default()),
                 Box::new(ProcessesComponent::default()),
                 Box::new(Footer::default()),
+                Box::new(DebugPanel::default()),
             ],
             should_quit: false,
             should_suspend: false,

@@ -1,12 +1,65 @@
+use std::collections::VecDeque;
+use std::io;
+use std::sync::{Arc, Mutex};
+
 use color_eyre::Result;
 use tracing_error::ErrorLayer;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 use crate::config;
 
+const LOG_BUFFER_CAPACITY: usize = 200;
+
 lazy_static::lazy_static! {
     pub static ref LOG_ENV: String = format!("{}_LOG_LEVEL", config::PROJECT_NAME.clone());
     pub static ref LOG_FILE: String = format!("{}.log", env!("CARGO_PKG_NAME"));
+    pub static ref LOG_BUFFER: LogBuffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+}
+
+/// An in-memory ring buffer of recent log lines, for the debug panel
+/// (`components::debug::DebugPanel`) to display. Reading the log file
+/// instead would mean re-opening and re-reading it every frame.
+#[derive(Clone)]
+pub struct LogBuffer(Arc<Mutex<VecDeque<String>>>);
+
+impl LogBuffer {
+    fn new(capacity: usize) -> Self {
+        Self(Arc::new(Mutex::new(VecDeque::with_capacity(capacity))))
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().cloned().collect()
+    }
+}
+
+impl Default for LogBuffer {
+    fn default() -> Self {
+        LOG_BUFFER.clone()
+    }
+}
+
+impl io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let line = String::from_utf8_lossy(buf).trim_end().to_string();
+        let mut lines = self.0.lock().unwrap();
+        lines.push_back(line);
+        while lines.len() > LOG_BUFFER_CAPACITY {
+            lines.pop_front();
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
 }
 
 pub fn init(debug: bool) -> Result<()> {
@@ -32,9 +85,15 @@ pub fn init(debug: bool) -> Result<()> {
         .with_writer(log_file)
         .with_target(false)
         .with_ansi(false)
+        .with_filter(env_filter.clone());
+    let buffer_subscriber = fmt::layer()
+        .with_writer(LOG_BUFFER.clone())
+        .with_target(false)
+        .with_ansi(false)
         .with_filter(env_filter);
     tracing_subscriber::registry()
         .with(file_subscriber)
+        .with(buffer_subscriber)
         .with(ErrorLayer::default())
         .try_init()?;
     Ok(())

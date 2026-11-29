@@ -8,7 +8,8 @@
       "<up>": "Up",
       "<down>": "Down",
       "<PageUp>": "PageUp",
-      "<PageDown>": "PageDown"
+      "<PageDown>": "PageDown",
+      "<d>": "ToggleDebug"
     },
   }
 }
