@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.3.3 — 2026-11-29
+
+- ✨ Promote CpuComponent out of Footer into its own row
+- ✨ Give App a single shared vertical layout; make the debug panel a collapsible row instead of a popup
+- ✅ Add a test for LogBuffer's capacity trimming
+- 🔥 Remove the dead Action::Help variant
+- 🐛 Cache the battery::Manager instead of recreating it every tick
+- 🐛 Only capture log lines into the debug-panel buffer when debug is enabled
+- 🐛 Isolate config tests from the real BRT_CONFIG directory
+- 🐛 Skip a failed /proc scan cycle instead of crashing the whole app
+- 🐛 Reject non-positive --tick-rate/--frame-rate instead of panicking in the event loop
+- ✨ Add a toggleable debug panel showing recent log output
+- ✨ Wire the debug config setting to the log level
+- ✨ Add a debug setting loaded from brt.toml
+- ✨ Add a system-wide Cpu% gauge with history graph to the footer
+- 🐛 Sample the per-process history graph once per second instead of every tick, and extract its Braille renderer into a shared module
+- 🐛 Downgrade the missing-config-file log from error to info since built-in defaults are expected
+- ✨ Widen the Cpu% averaging window to ~1s for much finer resolution than ~5% steps
+- 🐛 Stop the scrollbar from overlapping and eating the last column's final character
+- 🐛 Right-align the Cpu% column
+- 🐛 Display Cpu% with one decimal place instead of two
+- 🐛 Round elapsed time to whole kernel ticks so a fully-busy core reaches 100%
+- ✨ Add a per-process CPU%-over-time Braille graph beside the Cpu% column
+- ✨ Simplify --version to just the version, with the git describe suffix shown only when present
+- 🐛 Clean up the panic handler: drop the duplicate release-mode trace and the Tui-constructing terminal restore
+- 👷 Pin crate-ci/typos CI action to v1 instead of floating @master
