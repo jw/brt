@@ -86,11 +86,15 @@ pub fn init(debug: bool) -> Result<()> {
         .with_target(false)
         .with_ansi(false)
         .with_filter(env_filter.clone());
-    let buffer_subscriber = fmt::layer()
-        .with_writer(LOG_BUFFER.clone())
-        .with_target(false)
-        .with_ansi(false)
-        .with_filter(env_filter);
+    // The debug panel that reads this buffer can only ever be shown when
+    // `debug` is true, so there's no point paying for it otherwise.
+    let buffer_subscriber = debug.then(|| {
+        fmt::layer()
+            .with_writer(LOG_BUFFER.clone())
+            .with_target(false)
+            .with_ansi(false)
+            .with_filter(env_filter)
+    });
     tracing_subscriber::registry()
         .with(file_subscriber)
         .with(buffer_subscriber)
