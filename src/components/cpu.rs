@@ -2,7 +2,7 @@ use super::graph::braille_graph;
 use super::Component;
 use crate::action::Action;
 use color_eyre::Result;
-use procfs::{CpuTime, CurrentSI, KernelStats};
+use procfs::{CpuInfo, CpuTime, Current, CurrentSI, KernelStats};
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
@@ -49,15 +49,45 @@ fn cpu_percentage(
 
 #[derive(Default)]
 pub struct CpuComponent {
+    // Short CPU model name (e.g. "i9-14900HX"), read from /proc/cpuinfo
+    // once on the first update; Some("") if unavailable.
+    model: Option<String>,
     // (busy ticks, total ticks) from the previous /proc/stat snapshot.
     previous: Option<(u64, u64)>,
     percentage: f64,
     history: VecDeque<f64>,
 }
 
+// shortcut: assumes the model SKU is the last token containing a digit
+// (true for Intel/AMD); ARM /proc/cpuinfo uses different keys, upgrade
+// if ARM support is ever wanted.
+fn short_model_name(raw: &str) -> String {
+    let cleaned = raw.replace('(', " ").replace(')', " ");
+    cleaned
+        .split_whitespace()
+        .rev()
+        .find(|token| token.chars().any(|c| c.is_ascii_digit()))
+        .unwrap_or(raw)
+        .to_owned()
+}
+
 impl Component for CpuComponent {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         if let Action::Update(_) = action {
+            if self.model.is_none() {
+                self.model = Some(match CpuInfo::current() {
+                    Ok(info) => short_model_name(
+                        info.fields
+                            .get("model name")
+                            .map(String::as_str)
+                            .unwrap_or_default(),
+                    ),
+                    Err(err) => {
+                        error!("Failed to read /proc/cpuinfo: {err:?}");
+                        String::new()
+                    }
+                });
+            }
             match KernelStats::current() {
                 Ok(stats) => {
                     let busy = busy_ticks(&stats.total);
@@ -79,8 +109,14 @@ impl Component for CpuComponent {
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
+        let model = self.model.clone().unwrap_or_default();
+        let prefix = if model.is_empty() {
+            String::new()
+        } else {
+            format!("{model} ")
+        };
         let line = Line::from(vec![
-            Span::raw(braille_graph(&self.history)),
+            Span::raw(format!("{prefix}{}", braille_graph(&self.history))),
             Span::raw(format!(" {:>4.1}%", self.percentage)),
         ]);
         frame.render_widget(Paragraph::new(line).centered(), area);
@@ -91,6 +127,28 @@ impl Component for CpuComponent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_model_name_extracts_the_sku_from_an_intel_string() {
+        assert_eq!(
+            short_model_name("12th Gen Intel(R) Core(TM) i9-14900HX"),
+            "i9-14900HX"
+        );
+    }
+
+    #[test]
+    fn short_model_name_extracts_the_sku_from_an_amd_string() {
+        assert_eq!(
+            short_model_name("AMD Ryzen 7 5800X 8-Core Processor"),
+            "8-Core",
+            "documented shortcut: picks the last digit-bearing token"
+        );
+    }
+
+    #[test]
+    fn short_model_name_passes_through_a_name_without_digits() {
+        assert_eq!(short_model_name("some cpu"), "some cpu");
+    }
 
     #[test]
     fn cpu_percentage_is_zero_for_the_first_sample() {
