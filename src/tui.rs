@@ -51,6 +51,7 @@ pub struct Tui {
     pub event_tx: UnboundedSender<Event>,
     pub frame_rate: f64,
     pub tick_rate: f64,
+    pub update_rate: f64,
     pub mouse: bool,
     pub paste: bool,
 }
@@ -66,6 +67,7 @@ impl Tui {
             event_tx,
             frame_rate: 60.0,
             tick_rate: 4.0,
+            update_rate: 5.0,
             mouse: false,
             paste: false,
         })
@@ -78,6 +80,11 @@ impl Tui {
 
     pub fn frame_rate(mut self, frame_rate: f64) -> Self {
         self.frame_rate = frame_rate;
+        self
+    }
+
+    pub fn update_rate(mut self, update_rate: f64) -> Self {
+        self.update_rate = update_rate;
         self
     }
 
@@ -99,6 +106,7 @@ impl Tui {
             self.cancellation_token.clone(),
             self.tick_rate,
             self.frame_rate,
+            self.update_rate,
         );
         self.task = tokio::spawn(async {
             event_loop.await;
@@ -110,11 +118,12 @@ impl Tui {
         cancellation_token: CancellationToken,
         tick_rate: f64,
         frame_rate: f64,
+        update_rate: f64,
     ) {
         let mut event_stream = EventStream::new();
         let mut tick_interval = interval(Duration::from_secs_f64(1.0 / tick_rate));
         let mut render_interval = interval(Duration::from_secs_f64(1.0 / frame_rate));
-        let mut component_interval = interval(Duration::from_millis(200));
+        let mut component_interval = interval(Duration::from_secs_f64(1.0 / update_rate));
 
         let mut last = Instant::now();
 

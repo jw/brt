@@ -21,6 +21,7 @@ pub struct App {
     config: Config,
     tick_rate: f64,
     frame_rate: f64,
+    update_rate: f64,
     header: Header<'static>,
     cpu: CpuComponent,
     processes: ProcessesComponent,
@@ -41,11 +42,12 @@ pub enum Mode {
 }
 
 impl App {
-    pub fn new(tick_rate: f64, frame_rate: f64, config: Config) -> Result<Self> {
+    pub fn new(tick_rate: f64, frame_rate: f64, update_rate: f64, config: Config) -> Result<Self> {
         let (action_tx, action_rx) = mpsc::unbounded_channel();
         Ok(Self {
             tick_rate,
             frame_rate,
+            update_rate,
             header: Header::default(),
             cpu: CpuComponent::default(),
             processes: ProcessesComponent::default(),
@@ -65,7 +67,8 @@ impl App {
         let mut tui = Tui::new()?
             // .mouse(true) // uncomment this line to enable mouse support
             .tick_rate(self.tick_rate)
-            .frame_rate(self.frame_rate);
+            .frame_rate(self.frame_rate)
+            .update_rate(self.update_rate);
         tui.enter()?;
 
         let action_tx = self.action_tx.clone();

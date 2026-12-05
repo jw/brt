@@ -21,7 +21,7 @@ async fn main() -> Result<()> {
     crate::logging::init(config.config.debug)?;
 
     let args = Cli::parse();
-    let mut app = App::new(args.tick_rate, args.frame_rate, config)?;
+    let mut app = App::new(args.tick_rate, args.frame_rate, args.update_rate, config)?;
     app.run().await?;
     Ok(())
 }

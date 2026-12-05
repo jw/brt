@@ -23,6 +23,10 @@ pub struct Cli {
     /// Frame rate, i.e. number of frames per second
     #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0, value_parser = positive_finite)]
     pub frame_rate: f64,
+
+    /// Update rate, i.e. number of data refreshes per second
+    #[arg(short, long, value_name = "FLOAT", default_value_t = 5.0, value_parser = positive_finite)]
+    pub update_rate: f64,
 }
 
 // `cargo install` builds from the crates.io tarball, which never contains a
@@ -57,5 +61,10 @@ mod tests {
     #[test]
     fn tick_rate_of_zero_is_rejected_instead_of_crashing_later() {
         assert!(Cli::try_parse_from(["brt", "--tick-rate", "0"]).is_err());
+    }
+
+    #[test]
+    fn update_rate_of_zero_is_rejected_instead_of_crashing_later() {
+        assert!(Cli::try_parse_from(["brt", "--update-rate", "0"]).is_err());
     }
 }
