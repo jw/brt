@@ -17,11 +17,25 @@ use crate::{
     tui::{Event, Tui},
 };
 
+// The step `+`/`-` adjusts the update interval by, and its floor: below
+// this, an ever-higher update rate stops being a meaningful knob and
+// risks a near-zero `Duration` (see cli.rs's `positive_finite`, which
+// guards the same thing for the initial --update-rate flag).
+const UPDATE_INTERVAL_STEP_MS: i64 = 100;
+const MIN_UPDATE_INTERVAL_MS: u64 = 100;
+
+fn adjust_update_interval_ms(current_ms: u64, delta_ms: i64) -> u64 {
+    current_ms
+        .saturating_add_signed(delta_ms)
+        .max(MIN_UPDATE_INTERVAL_MS)
+}
+
 pub struct App {
     config: Config,
     tick_rate: f64,
     frame_rate: f64,
     update_rate: f64,
+    update_interval_ms: u64,
     header: Header<'static>,
     cpu: CpuComponent,
     processes: ProcessesComponent,
@@ -48,6 +62,7 @@ impl App {
             tick_rate,
             frame_rate,
             update_rate,
+            update_interval_ms: (1000.0 / update_rate).round() as u64,
             header: Header::default(),
             cpu: CpuComponent::default(),
             processes: ProcessesComponent::default(),
@@ -70,6 +85,8 @@ impl App {
             .frame_rate(self.frame_rate)
             .update_rate(self.update_rate);
         tui.enter()?;
+        self.action_tx
+            .send(Action::UpdateIntervalChanged(self.update_interval_ms))?;
 
         let action_tx = self.action_tx.clone();
         for component in self.components_mut() {
@@ -166,6 +183,18 @@ impl App {
                 Action::ClearScreen => tui.terminal.clear()?,
                 Action::Resize(w, h) => self.handle_resize(tui, w, h)?,
                 Action::Render => self.render(tui)?,
+                Action::IncreaseUpdateInterval | Action::DecreaseUpdateInterval => {
+                    let delta = if action == Action::IncreaseUpdateInterval {
+                        UPDATE_INTERVAL_STEP_MS
+                    } else {
+                        -UPDATE_INTERVAL_STEP_MS
+                    };
+                    self.update_interval_ms =
+                        adjust_update_interval_ms(self.update_interval_ms, delta);
+                    tui.set_update_rate(1000.0 / self.update_interval_ms as f64);
+                    self.action_tx
+                        .send(Action::UpdateIntervalChanged(self.update_interval_ms))?;
+                }
                 _ => {}
             }
             let action_tx = self.action_tx.clone();
@@ -269,6 +298,23 @@ fn layout_rows<const N: usize>(area: Rect, sizes: [RowSize; N]) -> [Rect; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjust_update_interval_ms_steps_up_and_down() {
+        assert_eq!(adjust_update_interval_ms(500, UPDATE_INTERVAL_STEP_MS), 600);
+        assert_eq!(
+            adjust_update_interval_ms(500, -UPDATE_INTERVAL_STEP_MS),
+            400
+        );
+    }
+
+    #[test]
+    fn adjust_update_interval_ms_does_not_go_below_the_floor() {
+        assert_eq!(
+            adjust_update_interval_ms(MIN_UPDATE_INTERVAL_MS, -UPDATE_INTERVAL_STEP_MS),
+            MIN_UPDATE_INTERVAL_MS
+        );
+    }
 
     #[test]
     fn hidden_debug_row_collapses_to_zero_height() {

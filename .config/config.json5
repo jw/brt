@@ -9,7 +9,9 @@
       "<down>": "Down",
       "<PageUp>": "PageUp",
       "<PageDown>": "PageDown",
-      "<d>": "ToggleDebug"
+      "<d>": "ToggleDebug",
+      "<->": "DecreaseUpdateInterval",
+      "<+>": "IncreaseUpdateInterval"
     },
   }
 }

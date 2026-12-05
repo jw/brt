@@ -19,7 +19,10 @@ use std::{
 };
 use tokio::time::Instant;
 use tokio::{
-    sync::mpsc::{self, UnboundedReceiver, UnboundedSender},
+    sync::{
+        mpsc::{self, UnboundedReceiver, UnboundedSender},
+        watch,
+    },
     task::JoinHandle,
     time::interval,
 };
@@ -52,6 +55,10 @@ pub struct Tui {
     pub frame_rate: f64,
     pub tick_rate: f64,
     pub update_rate: f64,
+    // Lets the update rate be retargeted while the event loop is already
+    // running (see `set_update_rate`), unlike `tick_rate`/`frame_rate`
+    // which are only ever read once, at `start()`.
+    update_rate_tx: watch::Sender<f64>,
     pub mouse: bool,
     pub paste: bool,
 }
@@ -59,6 +66,7 @@ pub struct Tui {
 impl Tui {
     pub fn new() -> Result<Self> {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
+        let (update_rate_tx, _) = watch::channel(5.0);
         Ok(Self {
             terminal: ratatui::Terminal::new(Backend::new(stdout()))?,
             task: tokio::spawn(async {}),
@@ -68,6 +76,7 @@ impl Tui {
             frame_rate: 60.0,
             tick_rate: 4.0,
             update_rate: 5.0,
+            update_rate_tx,
             mouse: false,
             paste: false,
         })
@@ -85,7 +94,14 @@ impl Tui {
 
     pub fn update_rate(mut self, update_rate: f64) -> Self {
         self.update_rate = update_rate;
+        let _ = self.update_rate_tx.send(update_rate);
         self
+    }
+
+    /// Retargets the running event loop's update interval without
+    /// restarting it.
+    pub fn set_update_rate(&self, update_rate: f64) {
+        let _ = self.update_rate_tx.send(update_rate);
     }
 
     pub fn mouse(mut self, mouse: bool) -> Self {
@@ -106,7 +122,7 @@ impl Tui {
             self.cancellation_token.clone(),
             self.tick_rate,
             self.frame_rate,
-            self.update_rate,
+            self.update_rate_tx.subscribe(),
         );
         self.task = tokio::spawn(async {
             event_loop.await;
@@ -118,12 +134,13 @@ impl Tui {
         cancellation_token: CancellationToken,
         tick_rate: f64,
         frame_rate: f64,
-        update_rate: f64,
+        mut update_rate_rx: watch::Receiver<f64>,
     ) {
         let mut event_stream = EventStream::new();
         let mut tick_interval = interval(Duration::from_secs_f64(1.0 / tick_rate));
         let mut render_interval = interval(Duration::from_secs_f64(1.0 / frame_rate));
-        let mut component_interval = interval(Duration::from_secs_f64(1.0 / update_rate));
+        let mut component_interval =
+            interval(Duration::from_secs_f64(1.0 / *update_rate_rx.borrow()));
 
         let mut last = Instant::now();
 
@@ -143,9 +160,12 @@ impl Tui {
                     // info!("component instant: {:?}", instant);
                     let event = Event::Update(instant.duration_since(last));
                     last = Instant::now();
-                    // component_interval = interval(Duration::from_millis(1000));
                     event
                 },
+                Ok(()) = update_rate_rx.changed() => {
+                    component_interval = interval(Duration::from_secs_f64(1.0 / *update_rate_rx.borrow()));
+                    continue;
+                }
                 crossterm_event = event_stream.next().fuse() => match crossterm_event {
                     Some(Ok(event)) => match event {
                         CrosstermEvent::Key(key) if key.kind == KeyEventKind::Press => Event::Key(key),

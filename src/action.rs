@@ -17,4 +17,10 @@ pub enum Action {
     ClearScreen,
     Error(String),
     ToggleDebug,
+    IncreaseUpdateInterval,
+    DecreaseUpdateInterval,
+    // Broadcasts the current update interval, in ms, after it changes (or
+    // once at startup): the single source of truth components display
+    // from, rather than each re-deriving it from Increase/DecreaseUpdateInterval.
+    UpdateIntervalChanged(u64),
 }
