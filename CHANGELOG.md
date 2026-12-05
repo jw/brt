@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4 — 2026-12-05
+
+- ✨ Add a live-adjustable update interval shown after the battery block
+- ✨ Add --update-rate CLI flag for the data-refresh interval
+- ♻️ Refresh the battery on the same Action::Update cadence as CPU and processes
+- ✨ Show CPU package temperature and power draw next to the load bar
+- ✨ Replace the CPU load graph with a width-following gradient bar
+- ✨ Show the CPU model name beside the Cpu% graph
+
 ## 0.3.3 — 2026-11-29
 
 - ✨ Promote CpuComponent out of Footer into its own row
