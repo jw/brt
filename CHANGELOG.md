@@ -8,6 +8,7 @@
 - ✨ Show CPU package temperature and power draw next to the load bar
 - ✨ Replace the CPU load graph with a width-following gradient bar
 - ✨ Show the CPU model name beside the Cpu% graph
+- ♻️ Collapse two chained str::replace calls into one
 
 ## 0.3.3 — 2026-11-29
 
