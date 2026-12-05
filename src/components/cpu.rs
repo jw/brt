@@ -69,7 +69,7 @@ pub struct CpuComponent {
 // (true for Intel/AMD); ARM /proc/cpuinfo uses different keys, upgrade
 // if ARM support is ever wanted.
 fn short_model_name(raw: &str) -> String {
-    let cleaned = raw.replace('(', " ").replace(')', " ");
+    let cleaned = raw.replace(['(', ')'], " ");
     cleaned
         .split_whitespace()
         .rev()
