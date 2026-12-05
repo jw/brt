@@ -87,3 +87,130 @@ jobs:
         run: cargo make check
         env:
           RUST_BACKTRACE: full
+
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: [lint, clippy, coverage, check]
+    if: >
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[skip release]')
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      # Bumps the patch version, unless Cargo.toml's current version has
+      # no tag yet (a manual minor/major bump landed on main) — then that
+      # version is released as-is instead of being bumped past.
+      - name: Determine release version
+        id: version
+        run: |
+          current=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          last_tag=$(git tag --sort=-v:refname | head -n1)
+          if git rev-parse -q --verify "refs/tags/$current" >/dev/null; then
+            IFS=. read -r major minor patch <<< "$current"
+            version="$major.$minor.$((patch + 1))"
+            sed -i "0,/^version = \"/{s/^version = \".*\"/version = \"$version\"/}" Cargo.toml
+            cargo check --quiet
+          else
+            version="$current"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Update CHANGELOG.md
+        id: changelog
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          last_tag="${{ steps.version.outputs.last_tag }}"
+          range="${last_tag:+$last_tag..}HEAD"
+          bullets=$(git log $range --no-merges --pretty=format:'- %s')
+          date="$(date -u +%Y-%m-%d)"
+          {
+            head -n2 CHANGELOG.md
+            echo "## $version — $date"
+            echo
+            echo "$bullets"
+            echo
+            tail -n +3 CHANGELOG.md
+          } > CHANGELOG.md.new
+          mv CHANGELOG.md.new CHANGELOG.md
+          {
+            echo "entry<<RELEASE_NOTES_EOF"
+            echo "$bullets"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit, tag and push
+        run: |
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          git commit -m "🔖 Release ${{ steps.version.outputs.version }} [skip release]"
+          git tag "${{ steps.version.outputs.version }}"
+          git push origin HEAD:main
+          git push origin "${{ steps.version.outputs.version }}"
+
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.version }}" \
+            --title "${{ steps.version.outputs.version }}" \
+            --notes "${{ steps.changelog.outputs.entry }}"
+
+  upload-assets:
+    name: Upload release binaries
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-gnu
+          - aarch64-unknown-linux-musl
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.release.outputs.version }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build and upload binary
+        uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: brt
+          target: ${{ matrix.target }}
+          archive: brt-$tag-$target
+          checksum: sha256
+          ref: refs/tags/${{ needs.release.outputs.version }}
