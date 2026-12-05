@@ -1,4 +1,4 @@
-use super::graph::braille_graph;
+use super::graph::block_bar;
 use super::Component;
 use crate::action::Action;
 use color_eyre::Result;
@@ -6,13 +6,7 @@ use procfs::{CpuInfo, CpuTime, Current, CurrentSI, KernelStats};
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
-use std::collections::VecDeque;
 use tracing::error;
-
-// Same history length/encoding as the per-process graph (issue #66): 10
-// samples, rendered as 5 Braille characters (two samples per character,
-// see braille_graph).
-const HISTORY_LEN: usize = 10;
 
 fn busy_ticks(cpu: &CpuTime) -> u64 {
     cpu.user
@@ -55,7 +49,6 @@ pub struct CpuComponent {
     // (busy ticks, total ticks) from the previous /proc/stat snapshot.
     previous: Option<(u64, u64)>,
     percentage: f64,
-    history: VecDeque<f64>,
 }
 
 // shortcut: assumes the model SKU is the last token containing a digit
@@ -95,10 +88,6 @@ impl Component for CpuComponent {
                     if let Some((previous_busy, previous_total)) = self.previous {
                         self.percentage =
                             cpu_percentage(previous_busy, previous_total, busy, total);
-                        self.history.push_back(self.percentage);
-                        if self.history.len() > HISTORY_LEN {
-                            self.history.pop_front();
-                        }
                     }
                     self.previous = Some((busy, total));
                 }
@@ -115,11 +104,12 @@ impl Component for CpuComponent {
         } else {
             format!("{model} ")
         };
-        let line = Line::from(vec![
-            Span::raw(format!("{prefix}{}", braille_graph(&self.history))),
-            Span::raw(format!(" {:>4.1}%", self.percentage)),
-        ]);
-        frame.render_widget(Paragraph::new(line).centered(), area);
+        let suffix = format!(" {:>4.1}%", self.percentage);
+        let bar_width = (area.width as usize).saturating_sub(prefix.len() + suffix.len());
+        let mut spans = vec![Span::raw(prefix)];
+        spans.extend(block_bar(self.percentage, bar_width, true));
+        spans.push(Span::raw(suffix));
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
         Ok(())
     }
 }
@@ -159,10 +149,6 @@ mod tests {
         assert_eq!(
             component.percentage, 0.0,
             "there's nothing to diff against yet"
-        );
-        assert!(
-            component.history.is_empty(),
-            "no history sample should be recorded until there's a previous snapshot to diff"
         );
     }
 

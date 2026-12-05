@@ -1,3 +1,4 @@
+use super::graph::block_bar;
 use super::Component;
 use crate::action::Action;
 use battery::units::power::watt;
@@ -8,7 +9,6 @@ use color_eyre::Result;
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
-use std::str::FromStr;
 use tracing::{error, warn};
 
 #[derive(Debug, Default)]
@@ -46,7 +46,7 @@ fn line<'a>(battery: Battery) -> Line<'a> {
     ));
     let mut parts = vec![bat];
 
-    let mut bar = bar(percentage);
+    let mut bar = block_bar(percentage as f64, 10, false);
     parts.append(&mut bar);
 
     if let Some(time_to_empty) = battery.time_to_empty() {
@@ -73,24 +73,6 @@ fn seconds_to_hours_minutes(seconds: i64) -> (i64, i64) {
     let remaining_seconds = seconds % 3600;
     let minutes = remaining_seconds / 60;
     (hours, minutes)
-}
-
-const BAR_COLORS: [&str; 10] = [
-    "#d86453", "#d57b59", "#d19260", "#cea966", "#cbc06c", "#bac276", "#a9c47f", "#98c689",
-    "#87c892", "#77ca9b",
-];
-const BAR_EMPTY_COLOR: &str = "#404040";
-
-fn bar(percentage: f32) -> Vec<Span<'static>> {
-    let until = ((percentage / 10.0) as usize).min(10);
-    BAR_COLORS
-        .iter()
-        .enumerate()
-        .map(|(i, color)| {
-            let color = if i < until { color } else { BAR_EMPTY_COLOR };
-            Span::styled("■", Style::default().fg(Color::from_str(color).unwrap()))
-        })
-        .collect()
 }
 
 impl Component for BatteryComponent<'_> {

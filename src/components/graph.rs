@@ -1,4 +1,44 @@
+use ratatui::style::{Color, Style};
+use ratatui::text::Span;
 use std::collections::VecDeque;
+use std::str::FromStr;
+
+// Same red -> green gradient used by both the battery and CPU bars.
+const BAR_COLORS: [&str; 10] = [
+    "#d86453", "#d57b59", "#d19260", "#cea966", "#cbc06c", "#bac276", "#a9c47f", "#98c689",
+    "#87c892", "#77ca9b",
+];
+const BAR_EMPTY_COLOR: &str = "#404040";
+
+/// Renders `percentage` as `width` colored block characters (btop-style
+/// meter): filled blocks follow a red-green gradient up to the
+/// percentage, the rest are dimmed. `width` can vary call to call (e.g.
+/// following the terminal's size), unlike a fixed-length history graph.
+/// `reverse_gradient` flips the gradient so the low (left) end is green
+/// and the high end is red (a high CPU load should look alarming, unlike
+/// a low battery charge, which should).
+pub fn block_bar(percentage: f64, width: usize, reverse_gradient: bool) -> Vec<Span<'static>> {
+    if width == 0 {
+        return Vec::new();
+    }
+    let filled = ((percentage / 100.0 * width as f64).round() as usize).min(width);
+    (0..width)
+        .map(|i| {
+            let color_idx = (i * BAR_COLORS.len() / width).min(BAR_COLORS.len() - 1);
+            let color_idx = if reverse_gradient {
+                BAR_COLORS.len() - 1 - color_idx
+            } else {
+                color_idx
+            };
+            let color = if i < filled {
+                BAR_COLORS[color_idx]
+            } else {
+                BAR_EMPTY_COLOR
+            };
+            Span::styled("■", Style::default().fg(Color::from_str(color).unwrap()))
+        })
+        .collect()
+}
 
 // Unicode Braille Patterns: each codepoint is 0x2800 | bits, with dots
 // arranged in a 2-wide x 4-tall grid:
@@ -35,6 +75,37 @@ pub fn braille_graph(history: &VecDeque<f64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_bar_fills_blocks_proportionally_to_percentage() {
+        assert_eq!(block_bar(0.0, 10, false).len(), 10);
+        assert_eq!(
+            block_bar(50.0, 10, false)
+                .iter()
+                .filter(|s| s.style.fg != Some(Color::from_str(BAR_EMPTY_COLOR).unwrap()))
+                .count(),
+            5
+        );
+        assert_eq!(block_bar(100.0, 10, false).len(), 10);
+    }
+
+    #[test]
+    fn block_bar_follows_the_requested_width() {
+        assert_eq!(block_bar(42.0, 37, false).len(), 37);
+        assert!(block_bar(42.0, 0, false).is_empty());
+    }
+
+    #[test]
+    fn block_bar_reverse_gradient_makes_the_first_filled_block_green_not_red() {
+        let normal = block_bar(10.0, 10, false)[0].style.fg;
+        let reversed = block_bar(10.0, 10, true)[0].style.fg;
+
+        assert_eq!(normal, Some(Color::from_str(BAR_COLORS[0]).unwrap()));
+        assert_eq!(
+            reversed,
+            Some(Color::from_str(BAR_COLORS[BAR_COLORS.len() - 1]).unwrap())
+        );
+    }
 
     #[test]
     fn braille_graph_renders_a_full_pair_at_the_extremes() {
