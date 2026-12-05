@@ -15,9 +15,9 @@ use tracing::{error, warn};
 pub struct BatteryComponent<'a> {
     pub line: Line<'a>,
     refresh_attempts: u32,
-    // Cached across ticks: battery::Manager::new() opens OS battery
-    // enumeration (sysfs/udev); recreating it every tick was needless
-    // overhead, worse at a raised --tick-rate.
+    // Cached across updates: battery::Manager::new() opens OS battery
+    // enumeration (sysfs/udev); recreating it every update was needless
+    // overhead.
     manager: Option<battery::Manager>,
 }
 
@@ -78,7 +78,7 @@ fn seconds_to_hours_minutes(seconds: i64) -> (i64, i64) {
 impl Component for BatteryComponent<'_> {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
-            Action::Tick => {
+            Action::Update(_) => {
                 self.refresh_attempts += 1;
                 if self.manager.is_none() {
                     self.manager = Some(battery::Manager::new()?);
@@ -117,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refreshes_on_tick_rather_than_on_render() {
+    fn refreshes_on_update_rather_than_on_render() {
         let mut battery = BatteryComponent::default();
 
         battery.update(Action::Render).unwrap();
@@ -126,27 +126,27 @@ mod tests {
             "Render should not query battery hardware"
         );
 
-        battery.update(Action::Tick).unwrap();
+        battery.update(Action::Update(0)).unwrap();
         assert_eq!(
             battery.refresh_attempts, 1,
-            "Tick should query battery hardware"
+            "Update should query battery hardware"
         );
     }
 
     #[test]
-    fn battery_manager_is_reused_across_ticks_instead_of_recreated() {
+    fn battery_manager_is_reused_across_updates_instead_of_recreated() {
         let mut battery = BatteryComponent::default();
 
-        battery.update(Action::Tick).unwrap();
+        battery.update(Action::Update(0)).unwrap();
         assert!(
             battery.manager.is_some(),
-            "first tick should create a manager"
+            "first update should create a manager"
         );
 
-        battery.update(Action::Tick).unwrap();
+        battery.update(Action::Update(0)).unwrap();
         assert_eq!(
             battery.refresh_attempts, 2,
-            "later ticks should keep refreshing using the cached manager"
+            "later updates should keep refreshing using the cached manager"
         );
     }
 }

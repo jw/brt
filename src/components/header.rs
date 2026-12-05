@@ -16,8 +16,8 @@ pub struct Header<'a> {
 impl Component for Header<'_> {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
-            Action::Tick => {
-                let _ = self.battery.update(Action::Tick);
+            Action::Update(since) => {
+                let _ = self.battery.update(Action::Update(since));
             }
             Action::Render => {
                 self.time = Local::now();
