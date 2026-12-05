@@ -6,6 +6,8 @@ This is going to be btop in rust.
 
 [![Crate Badge]][Crate] [![Deps.rs Badge]][Deps.rs]
 
+<img src="https://github.com/jw/brt/blob/main/docs/screenshot-0.3.4.png?raw=true" width="80%" alt="brt screenshot"/>
+
 </div>
 
 [Deps.rs Badge]: https://deps.rs/repo/github/jw/brt/status.svg?style=flat-square
