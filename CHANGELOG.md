@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.6 — 2026-12-06
+
+- ✨ Add DiskComponent: a disks panel showing per-mount used/total/percent
+- ✨ Add MemComponent: a mem panel showing Total/Used/Available/Cached/Free
+- 🎨 Run cargo fmt on processes.rs
+- 📝 Document ProcessesComponent
+- ⚡️ Keep the process-scan thread's cadence in step with the user's configured update rate
+- 📝 Document Header
+- ⚰️ Remove Header's unused _interval field
+- 📝 Document FpsCounter
+- 📝 Document DebugPanel
+- 📝 Document CpuComponent
+- 📝 Document BatteryComponent
+- ♻️ Replace config.json5 with config.toml and remove config.rs's dead code
+- 📝 Document the Action enum and its variants
+- 📝 Document logging::init and the module's purpose
+- 📝 Document Tui/Event and narrow tui.rs's dead-code allow to mouse/paste
+- 📝 Document what errors::init's panic hook does
+- 🐛 Push the release commit to nightly as well as main
+- ♻️ Drop redundant crate:: prefixes in main.rs
+
 ## 0.3.5 — 2026-12-06
 
 - 👷 Automate patch-bump release: CHANGELOG, tag, crates.io, GitHub release, cross-built binaries
