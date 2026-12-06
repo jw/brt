@@ -7,6 +7,7 @@ use tracing::{debug, info};
 
 use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
+use crate::components::disk::DiskComponent;
 use crate::components::footer::Footer;
 use crate::components::header::Header;
 use crate::components::mem::MemComponent;
@@ -40,6 +41,7 @@ pub struct App {
     header: Header<'static>,
     cpu: CpuComponent,
     mem: MemComponent,
+    disk: DiskComponent,
     processes: ProcessesComponent,
     debug: DebugPanel,
     footer: Footer<'static>,
@@ -69,6 +71,7 @@ impl App {
             header: Header::default(),
             cpu: CpuComponent::default(),
             mem: MemComponent::default(),
+            disk: DiskComponent::default(),
             processes: ProcessesComponent::default(),
             debug: DebugPanel::default(),
             footer: Footer::default(),
@@ -211,11 +214,12 @@ impl App {
         Ok(())
     }
 
-    fn components_mut(&mut self) -> [&mut dyn Component; 6] {
+    fn components_mut(&mut self) -> [&mut dyn Component; 7] {
         [
             &mut self.header,
             &mut self.cpu,
             &mut self.mem,
+            &mut self.disk,
             &mut self.processes,
             &mut self.debug,
             &mut self.footer,
@@ -231,13 +235,14 @@ impl App {
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            let [header_area, cpu_area, mem_area, processes_area, debug_area, footer_area] =
+            let [header_area, cpu_area, mem_area, disk_area, processes_area, debug_area, footer_area] =
                 layout_rows(
                     frame.area(),
                     [
                         self.header.row_size(),
                         self.cpu.row_size(),
                         self.mem.row_size(),
+                        self.disk.row_size(),
                         self.processes.row_size(),
                         self.debug.row_size(),
                         self.footer.row_size(),
@@ -247,6 +252,7 @@ impl App {
                 (&mut self.header as &mut dyn Component, header_area),
                 (&mut self.cpu as &mut dyn Component, cpu_area),
                 (&mut self.mem as &mut dyn Component, mem_area),
+                (&mut self.disk as &mut dyn Component, disk_area),
                 (&mut self.processes as &mut dyn Component, processes_area),
                 (&mut self.debug as &mut dyn Component, debug_area),
                 (&mut self.footer as &mut dyn Component, footer_area),

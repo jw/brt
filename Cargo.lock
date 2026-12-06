@@ -286,6 +286,7 @@ dependencies = [
  "signal-hook 0.4.6",
  "strip-ansi-escapes",
  "strum",
+ "sysinfo",
  "tokio",
  "tokio-util",
  "toml",
