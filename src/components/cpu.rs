@@ -1,3 +1,7 @@
+//! [`CpuComponent`]: a one-line "i9-14900HX ▇▇▇▇▇···· 42.3% 58°C 12.3W"
+//! system-wide CPU bar, refreshed from `/proc` and `/sys` on each
+//! [`Action::Update`].
+
 use super::graph::block_bar;
 use super::Component;
 use crate::action::Action;
@@ -11,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::error;
 
+/// Sums the `/proc/stat` tick counters that count as CPU "busy" time.
 fn busy_ticks(cpu: &CpuTime) -> u64 {
     cpu.user
         + cpu.nice
@@ -20,16 +25,19 @@ fn busy_ticks(cpu: &CpuTime) -> u64 {
         + cpu.steal.unwrap_or(0)
 }
 
+/// Sums all `/proc/stat` tick counters: `busy_ticks` plus idle and iowait.
 fn total_ticks(cpu: &CpuTime) -> u64 {
     busy_ticks(cpu) + cpu.idle + cpu.iowait.unwrap_or(0)
 }
 
-// Unlike the per-process Cpu% (cpu_percentage() in processes.rs), which
-// has to divide a tick delta by a wall-clock duration because it only
-// ever samples one process's ticks, this compares two /proc/stat
-// snapshots' busy and total tick deltas directly: total ticks already
-// advance in step with wall-clock time (scaled by core count), so no
-// separate elapsed-time term or ticks_per_second is needed here.
+/// Computes system-wide CPU usage, as a percentage, between two `/proc/stat` snapshots.
+///
+/// Unlike the per-process Cpu% (cpu_percentage() in processes.rs), which
+/// has to divide a tick delta by a wall-clock duration because it only
+/// ever samples one process's ticks, this compares two /proc/stat
+/// snapshots' busy and total tick deltas directly: total ticks already
+/// advance in step with wall-clock time (scaled by core count), so no
+/// separate elapsed-time term or ticks_per_second is needed here.
 fn cpu_percentage(
     previous_busy: u64,
     previous_total: u64,
@@ -44,30 +52,38 @@ fn cpu_percentage(
     busy_delta as f64 / total_delta as f64 * 100.0
 }
 
+/// Renders system-wide CPU usage, temperature and power as a single bar.
 #[derive(Default)]
 pub struct CpuComponent {
-    // Short CPU model name (e.g. "i9-14900HX"), read from /proc/cpuinfo
-    // once on the first update; Some("") if unavailable.
+    /// Short CPU model name (e.g. "i9-14900HX"), read from /proc/cpuinfo
+    /// once on the first update; `Some("")` if unavailable.
     model: Option<String>,
-    // (busy ticks, total ticks) from the previous /proc/stat snapshot.
+    /// (busy ticks, total ticks) from the previous /proc/stat snapshot.
     previous: Option<(u64, u64)>,
+    /// Current CPU usage, as a percentage; 0.0 until a second sample exists.
     percentage: f64,
-    // Sensor paths, resolved once on the first update; None if the
-    // machine has no matching sensor (e.g. a VM, or an unsupported
-    // vendor for the power path).
+    /// Whether the sensor paths below have already been probed (once, on the first update).
     sensors_probed: bool,
+    /// Path to the package-level temperature sensor; `None` if not found (e.g. a VM).
     temp_path: Option<PathBuf>,
+    /// Path to the package-level RAPL energy counter; `None` on non-Intel or if not found.
     energy_path: Option<PathBuf>,
+    /// The RAPL counter's wraparound point, needed to interpret a decreasing reading.
     energy_max_range_uj: Option<u64>,
-    // (energy reading, time of reading) from the previous RAPL sample.
+    /// (energy reading, time of reading) from the previous RAPL sample.
     previous_energy: Option<(u64, Instant)>,
+    /// Current package temperature in °C, if a sensor was found.
     temperature_celsius: Option<f64>,
+    /// Current package power draw in watts, derived from two RAPL samples.
     watts: Option<f64>,
 }
 
-// shortcut: assumes the model SKU is the last token containing a digit
-// (true for Intel/AMD); ARM /proc/cpuinfo uses different keys, upgrade
-// if ARM support is ever wanted.
+/// Shortens a `/proc/cpuinfo` model name to its SKU, e.g.
+/// "12th Gen Intel(R) Core(TM) i9-14900HX" -> "i9-14900HX".
+///
+/// shortcut: assumes the model SKU is the last token containing a digit
+/// (true for Intel/AMD); ARM /proc/cpuinfo uses different keys, upgrade
+/// if ARM support is ever wanted.
 fn short_model_name(raw: &str) -> String {
     let cleaned = raw.replace(['(', ')'], " ");
     cleaned
@@ -78,9 +94,9 @@ fn short_model_name(raw: &str) -> String {
         .to_owned()
 }
 
-// Finds the package-level temperature sensor under a coretemp (Intel) or
-// k10temp (AMD) hwmon device, falling back to its first input if the
-// preferred label isn't present (e.g. an older/unlabeled board).
+/// Finds the package-level temperature sensor under a coretemp (Intel) or
+/// k10temp (AMD) hwmon device, falling back to its first input if the
+/// preferred label isn't present (e.g. an older/unlabeled board).
 fn find_cpu_temp_path() -> Option<PathBuf> {
     let hwmon_root = fs::read_dir("/sys/class/hwmon").ok()?;
     for hwmon in hwmon_root.flatten() {
@@ -116,6 +132,7 @@ fn find_cpu_temp_path() -> Option<PathBuf> {
     None
 }
 
+/// Reads a hwmon temperature file (millidegrees) and converts it to °C.
 fn read_temp_celsius(path: &Path) -> Option<f64> {
     fs::read_to_string(path)
         .ok()?
@@ -125,9 +142,9 @@ fn read_temp_celsius(path: &Path) -> Option<f64> {
         .map(|millic| millic / 1000.0)
 }
 
-// Finds the package-level RAPL power domain (intel-rapl:N, not one of
-// its core/uncore sub-zones intel-rapl:N:M). AMD has no equivalent under
-// powercap, so this is Intel-only.
+/// Finds the package-level RAPL power domain (intel-rapl:N, not one of
+/// its core/uncore sub-zones intel-rapl:N:M). AMD has no equivalent under
+/// powercap, so this is Intel-only.
 fn find_cpu_power_path() -> Option<PathBuf> {
     let powercap_root = fs::read_dir("/sys/class/powercap").ok()?;
     for entry in powercap_root.flatten() {
@@ -144,6 +161,7 @@ fn find_cpu_power_path() -> Option<PathBuf> {
     None
 }
 
+/// Reads the RAPL counter's wraparound point from its sibling `max_energy_range_uj` file.
 fn read_max_energy_range_uj(energy_path: &Path) -> Option<u64> {
     let dir = energy_path.parent()?;
     fs::read_to_string(dir.join("max_energy_range_uj"))
@@ -153,11 +171,14 @@ fn read_max_energy_range_uj(energy_path: &Path) -> Option<u64> {
         .ok()
 }
 
+/// Reads the current RAPL energy counter, in microjoules.
 fn read_energy_uj(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-// The RAPL counter wraps around at max_range rather than going negative.
+/// Computes the energy used since the previous RAPL sample.
+///
+/// The RAPL counter wraps around at max_range rather than going negative.
 fn energy_delta_uj(previous: u64, current: u64, max_range: u64) -> u64 {
     if current >= previous {
         current - previous
@@ -167,6 +188,9 @@ fn energy_delta_uj(previous: u64, current: u64, max_range: u64) -> u64 {
 }
 
 impl Component for CpuComponent {
+    /// On [`Action::Update`]: lazily reads the model name and probes sensor
+    /// paths (once), then refreshes temperature, power and CPU% from
+    /// `/sys` and `/proc/stat`. Other actions are no-ops.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         if let Action::Update(_) = action {
             if self.model.is_none() {
@@ -224,6 +248,8 @@ impl Component for CpuComponent {
         Ok(None)
     }
 
+    /// Lays out `model + bar + percentage/temp/watts`, sizing the bar to
+    /// fill whatever width is left after the text.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let model = self.model.clone().unwrap_or_default();
         let prefix = if model.is_empty() {
