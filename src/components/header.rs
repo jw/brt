@@ -10,7 +10,6 @@ use ratatui::{prelude::*, widgets::*};
 pub struct Header<'a> {
     time: DateTime<Local>,
     battery: BatteryComponent<'a>,
-    _interval: u32,
     update_interval_ms: u64,
 }
 
