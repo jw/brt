@@ -12,8 +12,10 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::mpsc::{Receiver as ThreadReceiver, Sender as ThreadSender};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use tracing::{error, info};
@@ -137,6 +139,11 @@ pub struct ProcessesComponent {
     state: TableState,
     height: i64,
     rx: Option<ThreadReceiver<Vec<BrtProcess>>>,
+    // Shared with `processes_thread`; kept in step with the user's
+    // configured update interval via Action::UpdateIntervalChanged, so the
+    // scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
+    // user changes it (--update-rate, or the +/- keys).
+    scan_interval_ms: Option<Arc<AtomicU64>>,
 }
 
 impl ProcessesComponent {
@@ -244,19 +251,21 @@ pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     Some(processes)
 }
 
-// Matches tui.rs's `component_interval` cadence, which is how often
-// Action::Update actually drains this thread's channel; scanning any
-// faster than that just burns a core for samples nobody reads (issue #44).
-const PROCESS_SCAN_INTERVAL: Duration = Duration::from_millis(200);
+// Startup default, before the real value arrives via
+// Action::UpdateIntervalChanged (see `scan_interval_ms`): matches
+// tui.rs's default update rate (5Hz), which is how often Action::Update
+// actually drains this thread's channel; scanning any faster than that
+// just burns a core for samples nobody reads (issue #44).
+const PROCESS_SCAN_INTERVAL_DEFAULT_MS: u64 = 200;
 
-fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>) {
+fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: Arc<AtomicU64>) {
     loop {
         if let Some(processes) = get_all_processes() {
             if thread_tx.send(processes).is_err() {
                 break;
             }
         }
-        thread::sleep(PROCESS_SCAN_INTERVAL);
+        thread::sleep(Duration::from_millis(scan_interval_ms.load(Ordering::Relaxed)));
     }
 }
 
@@ -265,9 +274,11 @@ impl Component for ProcessesComponent {
         info!("ProcessesComponent::init start");
         let (thread_tx, thread_rx) = std_mpsc::channel();
         self.rx = Some(thread_rx);
+        let scan_interval_ms = Arc::new(AtomicU64::new(PROCESS_SCAN_INTERVAL_DEFAULT_MS));
+        self.scan_interval_ms = Some(scan_interval_ms.clone());
 
         let _ = thread::spawn(move || {
-            processes_thread(thread_tx);
+            processes_thread(thread_tx, scan_interval_ms);
         });
         info!("ProcessesComponent::init end");
         Ok(())
@@ -285,6 +296,11 @@ impl Component for ProcessesComponent {
             Action::Down => self.jump(1),
             Action::PageUp => self.jump(-self.height),
             Action::PageDown => self.jump(self.height),
+            Action::UpdateIntervalChanged(ms) => {
+                if let Some(scan_interval_ms) = &self.scan_interval_ms {
+                    scan_interval_ms.store(ms, Ordering::Relaxed);
+                }
+            }
             Action::Update(since) => {
                 if let Some(rx) = self.rx.as_mut() {
                     let mut latest: Option<Vec<BrtProcess>> = None;
@@ -692,6 +708,19 @@ mod tests {
             !component.cpu_window_anchor.contains_key(&2),
             "an exited pid's anchor should be pruned"
         );
+    }
+
+    #[test]
+    fn update_interval_changed_retargets_the_scan_thread_interval() {
+        let scan_interval_ms = Arc::new(AtomicU64::new(PROCESS_SCAN_INTERVAL_DEFAULT_MS));
+        let mut component = ProcessesComponent {
+            scan_interval_ms: Some(scan_interval_ms.clone()),
+            ..Default::default()
+        };
+
+        component.update(Action::UpdateIntervalChanged(1000)).unwrap();
+
+        assert_eq!(scan_interval_ms.load(Ordering::Relaxed), 1000);
     }
 
     #[test]
