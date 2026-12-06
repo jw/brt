@@ -1,26 +1,49 @@
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
+/// What [`crate::app::App`] and the components react to, each turn of the
+/// event loop. Translated 1:1 from [`crate::tui::Event`] in `App::handle_event`,
+/// except for the keybinding-driven variants (`Up`, `Quit`, `ToggleDebug`, ...),
+/// which come from looking up a key press in [`crate::config::KeyBindings`].
 #[derive(Debug, Clone, PartialEq, Eq, Display, Serialize, Deserialize)]
 pub enum Action {
+    /// A fixed-rate clock tick, independent of rendering; drives per-tick
+    /// bookkeeping like FPS/uptime counters.
     Tick,
+    /// Redraw the current frame.
     Render,
+    /// The terminal was resized to this (width, height).
     Resize(u16, u16),
+    /// Leave the TUI (e.g. on Ctrl-Z) so the shell can take over the terminal.
     Suspend,
+    /// Re-enter the TUI after a [`Suspend`](Action::Suspend).
     Resume,
+    /// A data-refresh tick, carrying the number of milliseconds since the
+    /// previous one; components use this to decide how much of their data
+    /// to roll forward.
     Update(u128),
+    /// Exit the application.
     Quit,
+    /// Move the selection up one row in the process list.
     Up,
+    /// Move the selection down one row in the process list.
     Down,
+    /// Move the selection up one page in the process list.
     PageUp,
+    /// Move the selection down one page in the process list.
     PageDown,
+    /// Clear the terminal screen (e.g. after resuming from suspend).
     ClearScreen,
+    /// A recoverable error to surface, carrying a human-readable message.
     Error(String),
+    /// Show or hide the debug panel.
     ToggleDebug,
+    /// Make the data-refresh clock tick less often.
     IncreaseUpdateInterval,
+    /// Make the data-refresh clock tick more often.
     DecreaseUpdateInterval,
-    // Broadcasts the current update interval, in ms, after it changes (or
-    // once at startup): the single source of truth components display
-    // from, rather than each re-deriving it from Increase/DecreaseUpdateInterval.
+    /// Broadcasts the current update interval, in ms, after it changes (or
+    /// once at startup): the single source of truth components display
+    /// from, rather than each re-deriving it from Increase/DecreaseUpdateInterval.
     UpdateIntervalChanged(u64),
 }
