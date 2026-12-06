@@ -1,3 +1,6 @@
+//! [`Header`]: the top status bar — app name+version (left), clock
+//! (center), battery and update-interval controls (right).
+
 use super::Component;
 use crate::action::Action;
 use crate::components::battery::BatteryComponent;
@@ -6,15 +9,19 @@ use color_eyre::Result;
 use ratatui::text::ToSpan;
 use ratatui::{prelude::*, widgets::*};
 
+/// Renders the top status bar.
 #[derive(Default)]
 pub struct Header<'a> {
+    /// Refreshed on [`Action::Render`], not every tick, so it only recomputes as often as it's drawn.
     time: DateTime<Local>,
+    /// Nested rather than duplicated: delegates battery formatting to [`BatteryComponent`].
     battery: BatteryComponent<'a>,
+    /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
     update_interval_ms: u64,
 }
 
-// Appends the "- {ms}ms +" update-interval block after the battery
-// block, so both render as one right-aligned group.
+/// Appends the "- {ms}ms +" update-interval block after the battery
+/// block, so both render as one right-aligned group.
 fn right_block<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
     let mut spans = battery_line.spans.clone();
     spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
@@ -22,6 +29,8 @@ fn right_block<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a>
 }
 
 impl Component for Header<'_> {
+    /// Forwards `Update` to the nested battery, stores the latest
+    /// `UpdateIntervalChanged`, and refreshes `time` on `Render`.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Update(since) => {
@@ -37,6 +46,7 @@ impl Component for Header<'_> {
         }
         Ok(None)
     }
+    /// Splits the bar into 40%/20%/40% columns: version, clock, battery+interval.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let [left, center, right] = Layout::horizontal(vec![
             Constraint::Percentage(40),
