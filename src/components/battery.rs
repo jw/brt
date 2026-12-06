@@ -1,3 +1,6 @@
+//! [`BatteryComponent`]: a one-line "BAT▲ 87% [███████···] 01:23 12.34W"
+//! status widget, refreshed from OS battery info on each [`Action::Update`].
+
 use super::graph::block_bar;
 use super::Component;
 use crate::action::Action;
@@ -11,9 +14,12 @@ use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 use tracing::{error, warn};
 
+/// Renders the first battery the OS reports as a single status line.
 #[derive(Debug, Default)]
 pub struct BatteryComponent<'a> {
+    /// The pre-rendered status line; rebuilt on [`Action::Update`], drawn as-is on [`Action::Render`].
     pub line: Line<'a>,
+    /// Counts calls to `update`; only read by tests, to check refreshing happens on `Update`, not `Render`.
     refresh_attempts: u32,
     // Cached across updates: battery::Manager::new() opens OS battery
     // enumeration (sysfs/udev); recreating it every update was needless
@@ -30,6 +36,7 @@ static BATTERY_STATE_SYMBOL: &[(State, &str)] = &[
     (State::Unknown, BATTERY_STATE_SYMBOL_UNKNOWN),
 ];
 
+/// Maps a battery charge state to its display symbol (`?` if unrecognized).
 fn get_state_symbol(s: State) -> String {
     if let Some((_, symbol)) = BATTERY_STATE_SYMBOL.iter().find(|(state, _)| s == *state) {
         return symbol.to_string();
@@ -37,6 +44,8 @@ fn get_state_symbol(s: State) -> String {
     BATTERY_STATE_SYMBOL_UNKNOWN.to_string()
 }
 
+/// Formats one battery as: state symbol + percentage, a 10-block bar,
+/// optional `HH:MM` time-to-empty/time-to-full, then the power draw in watts.
 fn line<'a>(battery: Battery) -> Line<'a> {
     let percentage = battery.state_of_charge().get::<percent>();
     let bat = Span::raw(format!(
@@ -68,6 +77,7 @@ fn line<'a>(battery: Battery) -> Line<'a> {
     Line::from(parts)
 }
 
+/// Converts a duration in seconds to whole (hours, minutes), truncating leftover seconds.
 fn seconds_to_hours_minutes(seconds: i64) -> (i64, i64) {
     let hours = seconds / 3600;
     let remaining_seconds = seconds % 3600;
@@ -76,6 +86,10 @@ fn seconds_to_hours_minutes(seconds: i64) -> (i64, i64) {
 }
 
 impl Component for BatteryComponent<'_> {
+    /// On [`Action::Update`], re-reads the first OS-reported battery and
+    /// rebuilds `self.line` (creating the cached `manager` on first use);
+    /// logs and clears the line if no battery is readable. Other actions,
+    /// including `Render`, are no-ops since the line was already built.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Update(_) => {
@@ -106,6 +120,7 @@ impl Component for BatteryComponent<'_> {
         }
         Ok(None)
     }
+    /// Paints the cached `self.line`; no computation happens here.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         frame.render_widget(Paragraph::new(self.line.clone()), area);
         Ok(())
