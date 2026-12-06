@@ -15,6 +15,7 @@ pub mod footer;
 pub mod fps;
 pub mod graph;
 pub mod header;
+pub mod mem;
 pub mod processes;
 pub mod uptime;
 
