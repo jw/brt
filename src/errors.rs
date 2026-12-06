@@ -3,6 +3,8 @@ use std::env;
 use color_eyre::Result;
 use tracing::error;
 
+/// Installs a panic hook that restores the terminal, logs the panic via `tracing`,
+/// then shows a full backtrace in debug builds or a friendly crash report in release builds.
 pub fn init() -> Result<()> {
     let (panic_hook, eyre_hook) = color_eyre::config::HookBuilder::default()
         .panic_section(format!(
