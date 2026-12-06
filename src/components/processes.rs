@@ -1,3 +1,7 @@
+//! [`ProcessesComponent`]: the main process table (pid, program, command,
+//! threads, user, memory, a per-process CPU sparkline, CPU%). Scans `/proc`
+//! on a background thread so a slow scan never blocks the UI.
+
 use super::graph::braille_graph;
 use super::{Component, RowSize};
 use crate::action::Action;
@@ -21,6 +25,7 @@ use std::time::Duration;
 use tracing::{error, info};
 use uzers::get_user_by_uid;
 
+/// One process snapshot, as read from `/proc/<pid>` at a point in time.
 #[allow(dead_code)]
 #[derive(Default, Clone, Debug)]
 pub struct BrtProcess {
@@ -35,6 +40,7 @@ pub struct BrtProcess {
     pub cpu_ticks: u64,
 }
 
+/// Resolves a process's owning user name, or `"<unknown>"` if the uid can't be resolved.
 fn get_uid_as_string(process: &Process) -> String {
     match process.uid() {
         Ok(uid) => {
@@ -54,6 +60,7 @@ fn get_uid_as_string(process: &Process) -> String {
 
 impl TryFrom<Process> for BrtProcess {
     type Error = ();
+    /// Builds a [`BrtProcess`] from a live `/proc` entry; fails if its `stat` file can't be read (e.g. the process exited mid-scan).
     fn try_from(process: Process) -> Result<Self, Self::Error> {
         if let Ok(stat) = process.stat() {
             Ok(Self {
@@ -73,6 +80,7 @@ impl TryFrom<Process> for BrtProcess {
     }
 }
 
+/// Reads a process's resident memory, in bytes; 0 if unreadable.
 pub fn get_memory(process: &Process) -> u64 {
     if let Ok(statm) = process.statm() {
         let page_size = procfs::page_size();
@@ -82,6 +90,7 @@ pub fn get_memory(process: &Process) -> u64 {
     }
 }
 
+/// Reads a process's full command line, joined with spaces; `"<zombie>"` if unreadable.
 fn get_cmdline_as_string(process: &Process) -> String {
     if let Ok(cmdline) = process.cmdline() {
         cmdline.join(" ")
@@ -90,6 +99,16 @@ fn get_cmdline_as_string(process: &Process) -> String {
     }
 }
 
+/// Computes one process's CPU usage, as a percentage, between two tick samples.
+///
+/// `delta_ticks` only ever advances in whole kernel-tick units, but
+/// `elapsed` is a continuous wall-clock duration that's essentially
+/// never an exact multiple of one tick. Dividing a quantized numerator
+/// by a continuous denominator systematically undershoots — a process
+/// fully busy for the whole window still shows just under 100% (see
+/// issue #65). Rounding elapsed to the nearest whole tick puts both
+/// sides of the ratio in the same unit, so a genuinely fully-busy
+/// window reaches exactly 100%.
 fn cpu_percentage(
     previous_ticks: u64,
     current_ticks: u64,
@@ -100,14 +119,6 @@ fn cpu_percentage(
         return 0.0;
     }
     let delta_ticks = current_ticks.saturating_sub(previous_ticks);
-    // `delta_ticks` only ever advances in whole kernel-tick units, but
-    // `elapsed` is a continuous wall-clock duration that's essentially
-    // never an exact multiple of one tick. Dividing a quantized numerator
-    // by a continuous denominator systematically undershoots — a process
-    // fully busy for the whole window still shows just under 100% (see
-    // issue #65). Rounding elapsed to the nearest whole tick puts both
-    // sides of the ratio in the same unit, so a genuinely fully-busy
-    // window reaches exactly 100%.
     let elapsed_ticks = (elapsed.as_secs_f64() * ticks_per_second as f64).round();
     if elapsed_ticks <= 0.0 {
         return 0.0;
@@ -115,38 +126,48 @@ fn cpu_percentage(
     delta_ticks as f64 / elapsed_ticks * 100.0
 }
 
-// cpu_percentage()'s resolution is ~100% / (ticks_per_second * window): at
-// the ~200ms Action::Update cadence that's only ~20 ticks of window, so
-// readings could only ever land on multiples of ~5%. Comparing each
-// process against a periodically-refreshed anchor (cpu_window_anchor
-// below) instead of the immediately-previous sample widens that window to
-// this duration, trading a little responsiveness for much finer steps.
+/// How long each pid's CPU% anchor window lasts before re-anchoring.
+///
+/// `cpu_percentage()`'s resolution is ~100% / (ticks_per_second * window): at
+/// the ~200ms Action::Update cadence that's only ~20 ticks of window, so
+/// readings could only ever land on multiples of ~5%. Comparing each
+/// process against a periodically-refreshed anchor (cpu_window_anchor
+/// below) instead of the immediately-previous sample widens that window to
+/// this duration, trading a little responsiveness for much finer steps.
 const CPU_WINDOW: Duration = Duration::from_secs(1);
 
-// ~10s of trend at one sample per second (see the history-recording code
-// in Action::Update, gated on cpu_window_anchor's CPU_WINDOW rollover),
-// rendered as half as many Braille characters (two samples per character,
-// see cpu_graph) — issue #66.
+/// How many per-pid CPU history samples to keep, for the sparkline graph.
+///
+/// ~10s of trend at one sample per second (see the history-recording code
+/// in Action::Update, gated on cpu_window_anchor's CPU_WINDOW rollover),
+/// rendered as half as many Braille characters (two samples per character,
+/// see cpu_graph) — issue #66.
 const CPU_HISTORY_LEN: usize = 10;
 
+/// Renders the process table, scanning `/proc` on a background thread.
 #[derive(Default)]
 pub struct ProcessesComponent {
+    /// The latest scanned snapshot, as shown in the table.
     processes: Vec<BrtProcess>,
+    /// Per-pid CPU% history, capped at [`CPU_HISTORY_LEN`], for the sparkline graph.
     cpu_history: HashMap<i32, VecDeque<f64>>,
-    // (ticks at the start of this pid's current window, elapsed since then)
+    /// Per-pid (ticks at the start of this pid's current window, elapsed since then).
     cpu_window_anchor: HashMap<i32, (u64, Duration)>,
     scrollbar_state: ScrollbarState,
     state: TableState,
+    /// Visible row count, set in `draw`; used by `Action::PageUp`/`PageDown`.
     height: i64,
+    /// Receives snapshots from `processes_thread`.
     rx: Option<ThreadReceiver<Vec<BrtProcess>>>,
-    // Shared with `processes_thread`; kept in step with the user's
-    // configured update interval via Action::UpdateIntervalChanged, so the
-    // scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
-    // user changes it (--update-rate, or the +/- keys).
+    /// Shared with `processes_thread`; kept in step with the user's
+    /// configured update interval via Action::UpdateIntervalChanged, so the
+    /// scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
+    /// user changes it (--update-rate, or the +/- keys).
     scan_interval_ms: Option<Arc<AtomicU64>>,
 }
 
 impl ProcessesComponent {
+    /// Moves the selected row by `steps`, wrapping around at either end of the list.
     pub fn jump(&mut self, steps: i64) {
         if self.processes.is_empty() {
             return;
@@ -167,6 +188,7 @@ impl ProcessesComponent {
         self.scrollbar_state = self.scrollbar_state.position(new_location);
     }
 
+    /// Appends one CPU% sample for `pid`, dropping the oldest once past [`CPU_HISTORY_LEN`].
     fn record_cpu_history(&mut self, pid: i32, cpu: f64) {
         let history = self.cpu_history.entry(pid).or_default();
         history.push_back(cpu);
@@ -176,6 +198,7 @@ impl ProcessesComponent {
     }
 }
 
+/// Formats one process as a table row: pid, program, command, threads, user, memory, CPU sparkline, CPU%.
 pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<'a> {
     let special_style = Style::default().fg(Color::Rgb(0x0D, 0xE7, 0x56));
 
@@ -215,6 +238,7 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
     ])
 }
 
+/// Builds one table row per process, pairing each with its own CPU history.
 pub fn create_rows<'a>(
     processes: &Vec<BrtProcess>,
     cpu_history: &HashMap<i32, VecDeque<f64>>,
@@ -229,9 +253,11 @@ pub fn create_rows<'a>(
     rows
 }
 
-// `None` means this scan failed (e.g. /proc briefly unreadable); the
-// caller should just skip this cycle rather than crash or wipe out the
-// last known process list.
+/// Scans every process under `/proc` into a [`BrtProcess`] list.
+///
+/// `None` means this scan failed (e.g. /proc briefly unreadable); the
+/// caller should just skip this cycle rather than crash or wipe out the
+/// last known process list.
 pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     info!("Getting all processes...");
     let entries = match all_processes() {
@@ -251,13 +277,14 @@ pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     Some(processes)
 }
 
-// Startup default, before the real value arrives via
-// Action::UpdateIntervalChanged (see `scan_interval_ms`): matches
-// tui.rs's default update rate (5Hz), which is how often Action::Update
-// actually drains this thread's channel; scanning any faster than that
-// just burns a core for samples nobody reads (issue #44).
+/// Startup default, before the real value arrives via
+/// Action::UpdateIntervalChanged (see `scan_interval_ms`): matches
+/// tui.rs's default update rate (5Hz), which is how often Action::Update
+/// actually drains this thread's channel; scanning any faster than that
+/// just burns a core for samples nobody reads (issue #44).
 const PROCESS_SCAN_INTERVAL_DEFAULT_MS: u64 = 200;
 
+/// Loops forever on a background thread: scan, send, sleep for `scan_interval_ms`.
 fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: Arc<AtomicU64>) {
     loop {
         if let Some(processes) = get_all_processes() {
@@ -270,6 +297,7 @@ fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: 
 }
 
 impl Component for ProcessesComponent {
+    /// Spawns the background scan thread and wires up its channel and shared scan interval.
     fn init(&mut self, _area: Size) -> Result<()> {
         info!("ProcessesComponent::init start");
         let (thread_tx, thread_rx) = std_mpsc::channel();
@@ -284,6 +312,9 @@ impl Component for ProcessesComponent {
         Ok(())
     }
 
+    /// Handles navigation, retargets the scan interval, and on
+    /// `Action::Update` drains the scan thread's channel, recomputes CPU%
+    /// per process, records history on window rollover, and prunes exited pids.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Tick => {
@@ -364,6 +395,7 @@ impl Component for ProcessesComponent {
         Ok(None)
     }
 
+    /// Renders the bordered "proc" table, with a right-hand scrollbar.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         // used by the PageUp and PageDown action
         self.height = area.height.saturating_sub(4) as i64;
@@ -442,6 +474,7 @@ impl Component for ProcessesComponent {
         Ok(())
     }
 
+    /// Always claims all remaining vertical space (percent: 100), with a 3-row minimum.
     fn row_size(&self) -> RowSize {
         RowSize {
             min: 3,
