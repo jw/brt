@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5 — 2026-12-06
+
+- 👷 Automate patch-bump release: CHANGELOG, tag, crates.io, GitHub release, cross-built binaries
+- 📝 Add the 0.3.4 screenshot to docs/ and README
+- 📝 List the str::replace cleanup under 0.3.4 in CHANGELOG.md
+
 ## 0.3.4 — 2026-12-05
 
 - ✨ Add a live-adjustable update interval shown after the battery block
