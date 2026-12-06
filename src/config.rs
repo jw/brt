@@ -1,4 +1,8 @@
-#![allow(dead_code)] // Remove this once you start using the code
+//! Loads [`Config`]: built-in defaults from `.config/config.toml`
+//! (compiled into the binary), merged with an optional user `brt.toml` in
+//! the platform config dir. Also parses keybinding strings (e.g.
+//! `"ctrl-c"`) and style strings (e.g. `"bold red on blue"`) from config
+//! files into `crossterm`/`ratatui` types.
 
 use std::{collections::HashMap, env, path::PathBuf};
 
@@ -12,18 +16,17 @@ use ratatui::style::{Color, Modifier, Style};
 use serde::{de::Deserializer, Deserialize};
 use tracing::info;
 
-const CONFIG: &str = include_str!("../.config/config.json5");
+const CONFIG: &str = include_str!("../.config/config.toml");
 
+/// The `[config]` section of `brt.toml`/`config.toml`: paths and flags,
+/// as opposed to keybindings/styles.
 #[derive(Clone, Debug, Deserialize, Default)]
 pub struct AppConfig {
-    #[serde(default)]
-    pub data_dir: PathBuf,
-    #[serde(default)]
-    pub config_dir: PathBuf,
     #[serde(default)]
     pub debug: bool,
 }
 
+/// The app's fully-resolved configuration; build with [`Config::new`].
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Config {
     #[serde(default, flatten)]
@@ -47,13 +50,14 @@ lazy_static! {
 }
 
 impl Config {
+    /// Loads the built-in `config.toml` defaults, layers an optional
+    /// `brt.toml` from the config dir on top, then fills in any
+    /// keybinding/style the user's file doesn't override from the
+    /// defaults, so `brt.toml` only needs to contain overrides.
     pub fn new() -> Result<Self, config::ConfigError> {
-        let default_config: Config = json5::from_str(CONFIG).unwrap();
-        let data_dir = get_data_dir();
+        let default_config: Config = toml::from_str(CONFIG).unwrap();
         let config_dir = get_config_dir();
-        let mut builder = config::Config::builder()
-            .set_default("data_dir", data_dir.to_str().unwrap())?
-            .set_default("config_dir", config_dir.to_str().unwrap())?;
+        let mut builder = config::Config::builder();
 
         let config_files = [("brt.toml", config::FileFormat::Toml)];
         let mut found_config = false;
@@ -91,6 +95,7 @@ impl Config {
     }
 }
 
+/// `$BRT_DATA` if set, else the platform's standard data dir, else `./.data`.
 pub fn get_data_dir() -> PathBuf {
     let directory = if let Some(s) = DATA_FOLDER.clone() {
         s
@@ -102,6 +107,7 @@ pub fn get_data_dir() -> PathBuf {
     directory
 }
 
+/// `$BRT_CONFIG` if set, else the platform's standard config dir, else `./.config`.
 pub fn get_config_dir() -> PathBuf {
     let directory = if let Some(s) = CONFIG_FOLDER.clone() {
         s
@@ -117,6 +123,9 @@ fn project_directory() -> Option<ProjectDirs> {
     ProjectDirs::from("com", "jw", env!("CARGO_PKG_NAME"))
 }
 
+/// Per-[`Mode`] map from a key sequence (e.g. `<ctrl-c>`, or `<g><g>` for a
+/// multi-key chord) to the [`Action`] it triggers. Deserializes from the
+/// string form via [`parse_key_sequence`].
 #[derive(Clone, Debug, Default, Deref, DerefMut)]
 pub struct KeyBindings(pub HashMap<Mode, HashMap<Vec<KeyEvent>, Action>>);
 
@@ -223,69 +232,8 @@ fn parse_key_code_with_modifiers(
     Ok(KeyEvent::new(c, modifiers))
 }
 
-pub fn key_event_to_string(key_event: &KeyEvent) -> String {
-    let char;
-    let key_code = match key_event.code {
-        KeyCode::Backspace => "backspace",
-        KeyCode::Enter => "enter",
-        KeyCode::Left => "left",
-        KeyCode::Right => "right",
-        KeyCode::Up => "up",
-        KeyCode::Down => "down",
-        KeyCode::Home => "home",
-        KeyCode::End => "end",
-        KeyCode::PageUp => "pageup",
-        KeyCode::PageDown => "pagedown",
-        KeyCode::Tab => "tab",
-        KeyCode::BackTab => "backtab",
-        KeyCode::Delete => "delete",
-        KeyCode::Insert => "insert",
-        KeyCode::F(c) => {
-            char = format!("f({c})");
-            &char
-        }
-        KeyCode::Char(' ') => "space",
-        KeyCode::Char(c) => {
-            char = c.to_string();
-            &char
-        }
-        KeyCode::Esc => "esc",
-        KeyCode::Null => "",
-        KeyCode::CapsLock => "",
-        KeyCode::Menu => "",
-        KeyCode::ScrollLock => "",
-        KeyCode::Media(_) => "",
-        KeyCode::NumLock => "",
-        KeyCode::PrintScreen => "",
-        KeyCode::Pause => "",
-        KeyCode::KeypadBegin => "",
-        KeyCode::Modifier(_) => "",
-    };
-
-    let mut modifiers = Vec::with_capacity(3);
-
-    if key_event.modifiers.intersects(KeyModifiers::CONTROL) {
-        modifiers.push("ctrl");
-    }
-
-    if key_event.modifiers.intersects(KeyModifiers::SHIFT) {
-        modifiers.push("shift");
-    }
-
-    if key_event.modifiers.intersects(KeyModifiers::ALT) {
-        modifiers.push("alt");
-    }
-
-    let mut key = modifiers.join("-");
-
-    if !key.is_empty() {
-        key.push('-');
-    }
-    key.push_str(key_code);
-
-    key
-}
-
+/// Parses a chord string like `"<ctrl-c>"` or `"<g><g>"` into one or more
+/// `KeyEvent`s, splitting on `><` for multi-key sequences.
 pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
     if raw.chars().filter(|c| *c == '>').count() != raw.chars().filter(|c| *c == '<').count() {
         return Err(format!("Unable to parse `{raw}`"));
@@ -313,6 +261,8 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
     sequences.into_iter().map(parse_key_event).collect()
 }
 
+/// Per-[`Mode`] map from a UI element name to its [`Style`]. Deserializes
+/// from the `"bold red on blue"`-style string form via [`parse_style`].
 #[derive(Clone, Debug, Default, Deref, DerefMut)]
 pub struct Styles(pub HashMap<Mode, HashMap<String, Style>>);
 
@@ -338,6 +288,8 @@ impl<'de> Deserialize<'de> for Styles {
     }
 }
 
+/// Parses a style string like `"underline red on blue"` into foreground
+/// color, background color (after `"on "`), and modifiers.
 pub fn parse_style(line: &str) -> Style {
     let (foreground, background) =
         line.split_at(line.to_lowercase().find("on ").unwrap_or(line.len()));
@@ -583,17 +535,6 @@ mod tests {
         assert_eq!(
             parse_key_event("ctrl-shift-enter").unwrap(),
             KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL | KeyModifiers::SHIFT)
-        );
-    }
-
-    #[test]
-    fn test_reverse_multiple_modifiers() {
-        assert_eq!(
-            key_event_to_string(&KeyEvent::new(
-                KeyCode::Char('a'),
-                KeyModifiers::CONTROL | KeyModifiers::ALT
-            )),
-            "ctrl-alt-a".to_string()
         );
     }
 

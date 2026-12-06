@@ -1,0 +1,12 @@
+[keybindings.home]
+"<q>" = "Quit"
+"<Ctrl-d>" = "Quit"
+"<Ctrl-c>" = "Quit"
+"<Ctrl-z>" = "Suspend"
+"<up>" = "Up"
+"<down>" = "Down"
+"<PageUp>" = "PageUp"
+"<PageDown>" = "PageDown"
+"<d>" = "ToggleDebug"
+"<->" = "DecreaseUpdateInterval"
+"<+>" = "IncreaseUpdateInterval"
