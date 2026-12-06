@@ -1,4 +1,6 @@
-#![allow(dead_code)] // Remove this once you start using the code
+//! Terminal lifecycle and event loop: wraps ratatui + crossterm in [`Tui`],
+//! which drives a background task that turns ticks, renders, data-update
+//! intervals, and crossterm input into a single [`Event`] stream.
 
 use color_eyre::Result;
 use crossterm::{
@@ -29,6 +31,9 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
+/// Sent by [`Tui`]'s background event loop and consumed via
+/// [`Tui::next_event`]. `Tick`/`Render`/`Update` are the three independent
+/// clocks (app-logic, draw, data-refresh); the rest wrap crossterm input.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Event {
     Init,
@@ -46,24 +51,40 @@ pub enum Event {
     Update(Duration),
 }
 
+/// Owns the ratatui terminal and the background task that feeds it
+/// [`Event`]s. Derefs to the inner `Terminal`, so it can be used anywhere
+/// one is expected.
 pub struct Tui {
+    /// The underlying ratatui terminal; `Tui` derefs to this.
     pub terminal: ratatui::Terminal<Backend<Stdout>>,
+    /// Handle to the spawned [`event_loop`](Self::event_loop) task.
     pub task: JoinHandle<()>,
+    /// Signals the running `event_loop` to stop.
     pub cancellation_token: CancellationToken,
+    /// Receives the [`Event`]s `event_loop` sends; drained by [`next_event`](Self::next_event).
     pub event_rx: UnboundedReceiver<Event>,
+    /// Cloned into `event_loop` so it can send [`Event`]s back here.
     pub event_tx: UnboundedSender<Event>,
+    /// Draw rate in Hz; read once, at [`start`](Self::start).
     pub frame_rate: f64,
+    /// App-logic tick rate in Hz; read once, at [`start`](Self::start).
     pub tick_rate: f64,
+    /// Data-refresh rate in Hz, as set at construction time.
     pub update_rate: f64,
     // Lets the update rate be retargeted while the event loop is already
     // running (see `set_update_rate`), unlike `tick_rate`/`frame_rate`
     // which are only ever read once, at `start()`.
     update_rate_tx: watch::Sender<f64>,
+    /// Whether to enable crossterm mouse capture on [`enter`](Self::enter).
     pub mouse: bool,
+    /// Whether to enable crossterm bracketed paste on [`enter`](Self::enter).
     pub paste: bool,
 }
 
 impl Tui {
+    /// Builds a `Tui` with default rates (tick 4Hz, render 60Hz, update
+    /// 5Hz) and mouse/paste capture off; chain the builder methods below
+    /// to customize before calling [`enter`](Self::enter).
     pub fn new() -> Result<Self> {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
         let (update_rate_tx, _) = watch::channel(5.0);
@@ -104,16 +125,19 @@ impl Tui {
         let _ = self.update_rate_tx.send(update_rate);
     }
 
+    #[allow(dead_code)] // uncomment ".mouse(true)" in app.rs to enable mouse support
     pub fn mouse(mut self, mouse: bool) -> Self {
         self.mouse = mouse;
         self
     }
 
+    #[allow(dead_code)] // enable bracketed paste support once something calls this
     pub fn paste(mut self, paste: bool) -> Self {
         self.paste = paste;
         self
     }
 
+    /// Spawns (or respawns) the background [`event_loop`](Self::event_loop) task.
     pub fn start(&mut self) {
         self.cancel(); // Cancel any existing task
         self.cancellation_token = CancellationToken::new();
@@ -129,6 +153,9 @@ impl Tui {
         });
     }
 
+    /// Drives the tick/render/update intervals and the crossterm input
+    /// stream in a `select!` loop, sending each as an [`Event`] until
+    /// cancelled or the input stream ends.
     async fn event_loop(
         event_tx: UnboundedSender<Event>,
         cancellation_token: CancellationToken,
@@ -191,12 +218,15 @@ impl Tui {
         cancellation_token.cancel();
     }
 
+    /// Cancels the event loop and waits (up to 100ms) for it to finish.
     pub async fn stop(&mut self) -> Result<()> {
         self.cancel();
         wait_for_task(&mut self.task).await;
         Ok(())
     }
 
+    /// Enables raw mode, the alternate screen, and optional mouse/paste
+    /// capture, then starts the event loop.
     pub fn enter(&mut self) -> Result<()> {
         crossterm::terminal::enable_raw_mode()?;
         crossterm::execute!(stdout(), EnterAlternateScreen, cursor::Hide)?;
@@ -210,6 +240,7 @@ impl Tui {
         Ok(())
     }
 
+    /// Stops the event loop and restores the terminal to its normal mode.
     pub async fn exit(&mut self) -> Result<()> {
         self.stop().await?;
         self.restore_terminal()
@@ -234,10 +265,13 @@ impl Tui {
         Ok(())
     }
 
+    /// Signals the event loop to stop, without waiting for it.
     pub fn cancel(&self) {
         self.cancellation_token.cancel();
     }
 
+    /// Exits the TUI and raises `SIGTSTP`, suspending the process as if the
+    /// user had pressed Ctrl-Z (no-op signal on Windows).
     pub async fn suspend(&mut self) -> Result<()> {
         self.exit().await?;
         #[cfg(not(windows))]
@@ -245,16 +279,22 @@ impl Tui {
         Ok(())
     }
 
+    /// Re-enters the TUI after a [`suspend`](Self::suspend), e.g. on `SIGCONT`.
     pub fn resume(&mut self) -> Result<()> {
         self.enter()?;
         Ok(())
     }
 
+    /// Awaits the next [`Event`] from the background loop, or `None` once
+    /// the loop has stopped and the channel is drained.
     pub async fn next_event(&mut self) -> Option<Event> {
         self.event_rx.recv().await
     }
 }
 
+/// Awaits `task`'s graceful exit for up to 100ms, then aborts it; the loop
+/// should react to cancellation almost instantly, so a timeout means it's
+/// actually stuck rather than just slow.
 async fn wait_for_task(task: &mut JoinHandle<()>) {
     if task.is_finished() {
         return;
@@ -302,6 +342,9 @@ pub fn restore_terminal() -> Result<()> {
     Ok(())
 }
 
+/// Best-effort cleanup if a `Tui` is dropped without an explicit
+/// [`exit`](Tui::exit): cancels the event loop and restores the terminal,
+/// but can't await the loop finishing or propagate a restore failure.
 impl Drop for Tui {
     fn drop(&mut self) {
         self.cancel();

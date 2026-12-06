@@ -109,7 +109,7 @@ impl App {
                 action_tx.send(Action::Resume)?;
                 action_tx.send(Action::ClearScreen)?;
                 // tui.mouse(true);
-                tui.enter()?;
+                tui.resume()?;
             } else if self.should_quit {
                 tui.stop().await?;
                 break;
