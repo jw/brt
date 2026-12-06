@@ -1,3 +1,6 @@
+//! [`FpsCounter`]: tracks and displays how fast the tick and render clocks
+//! are actually running, e.g. "1.00 ticks/sec, 29.87 FPS".
+
 use super::Component;
 use color_eyre::Result;
 use ratatui::{
@@ -11,6 +14,7 @@ use std::time::Instant;
 
 use crate::action::Action;
 
+/// Measures ticks-per-second and frames-per-second, updating once a second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FpsCounter<'a> {
     last_tick_update: Instant,
@@ -20,6 +24,7 @@ pub struct FpsCounter<'a> {
     last_frame_update: Instant,
     frame_count: u32,
     frames_per_second: f64,
+    /// The pre-rendered "X ticks/sec, Y FPS" line; rebuilt on every `update`.
     pub widget: Paragraph<'a>,
 }
 
@@ -42,6 +47,7 @@ impl FpsCounter<'_> {
         }
     }
 
+    /// Counts a tick; recomputes `ticks_per_second` and resets the count once a second has elapsed.
     fn app_tick(&mut self) -> Result<()> {
         self.tick_count += 1;
         let now = Instant::now();
@@ -54,6 +60,7 @@ impl FpsCounter<'_> {
         Ok(())
     }
 
+    /// Counts a frame; recomputes `frames_per_second` and resets the count once a second has elapsed.
     fn render_tick(&mut self) -> Result<()> {
         self.frame_count += 1;
         let now = Instant::now();
@@ -67,6 +74,7 @@ impl FpsCounter<'_> {
     }
 }
 
+/// Formats both rates into one right-aligned, dimmed line.
 fn widget<'a>(fps: &mut FpsCounter) -> Paragraph<'a> {
     let message = format!(
         "{:.2} ticks/sec, {:.2} FPS",
@@ -78,6 +86,7 @@ fn widget<'a>(fps: &mut FpsCounter) -> Paragraph<'a> {
 }
 
 impl Component for FpsCounter<'_> {
+    /// Routes `Tick`/`Render` to the matching counter, then always rebuilds `self.widget`.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Tick => self.app_tick()?,
@@ -88,6 +97,7 @@ impl Component for FpsCounter<'_> {
         Ok(None)
     }
 
+    /// Draws into only the bottom one-row slice of `area`, discarding the rest.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let [_, bottom] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
         frame.render_widget(self.widget.clone(), bottom);
