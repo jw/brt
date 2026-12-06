@@ -15,10 +15,10 @@ mod tui;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    crate::errors::init()?;
+    errors::init()?;
 
     let config = crate::config::Config::new()?;
-    crate::logging::init(config.config.debug)?;
+    logging::init(config.config.debug)?;
 
     let args = Cli::parse();
     let mut app = App::new(args.tick_rate, args.frame_rate, args.update_rate, config)?;
