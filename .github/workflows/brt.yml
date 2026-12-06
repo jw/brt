@@ -168,7 +168,7 @@ jobs:
           git add Cargo.toml Cargo.lock CHANGELOG.md
           git commit -m "🔖 Release ${{ steps.version.outputs.version }} [skip release]"
           git tag "${{ steps.version.outputs.version }}"
-          git push origin HEAD:main
+          git push origin HEAD:main HEAD:nightly
           git push origin "${{ steps.version.outputs.version }}"
 
       - name: Publish to crates.io
