@@ -292,7 +292,9 @@ fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: 
                 break;
             }
         }
-        thread::sleep(Duration::from_millis(scan_interval_ms.load(Ordering::Relaxed)));
+        thread::sleep(Duration::from_millis(
+            scan_interval_ms.load(Ordering::Relaxed),
+        ));
     }
 }
 
@@ -751,7 +753,9 @@ mod tests {
             ..Default::default()
         };
 
-        component.update(Action::UpdateIntervalChanged(1000)).unwrap();
+        component
+            .update(Action::UpdateIntervalChanged(1000))
+            .unwrap();
 
         assert_eq!(scan_interval_ms.load(Ordering::Relaxed), 1000);
     }
