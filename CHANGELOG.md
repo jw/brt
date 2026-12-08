@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 — 2026-12-08
+
+- 🔧 Don't block coverage upload on Dependabot PRs (no CODECOV_TOKEN access)
+
 ## 0.5.2 — 2026-12-08
 
 - 👷 Add a CodeQL workflow for Rust SAST and bump scorecard's upload-sarif to v4
