@@ -6,6 +6,7 @@
 * [0001 - Scan /proc for the process list on a dedicated OS thread, not a tokio task](0001-scan-proc-for-the-process-list-on-a-dedicated-os-thread-not-a-tokio-task.md)
 * [0002 - Give every `Component` trait method a default no-op implementation](0002-give-every-component-trait-method-a-default-no-op-implementation.md)
 * [0003 - Use cargo-llvm-cov for test coverage](0003-use-cargo-llvm-cov-for-test-coverage.md)
+* [0004 - Classify release bumps with cargo-semantic-release](0004-classify-release-bumps-with-cargo-semantic-release.md): accepted — re-applied, pinned to the `2.0.0-rc.1` prerelease
 
 ## Rejected Records
 
@@ -17,7 +18,7 @@
 
 ## Deprecated Records
 
-* [0004 - Classify release bumps with cargo-semantic-release](0004-classify-release-bumps-with-cargo-semantic-release.md): deprecated — reverted in brt.yml; cargo-semantic-release's published
+* None
 
 ## Records with non-standard statuses
 
