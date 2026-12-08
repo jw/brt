@@ -8,5 +8,6 @@
 "<PageUp>" = "PageUp"
 "<PageDown>" = "PageDown"
 "<d>" = "ToggleDebug"
+"<r>" = "ToggleProcessSortOrder"
 "<->" = "DecreaseUpdateInterval"
 "<+>" = "IncreaseUpdateInterval"

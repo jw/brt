@@ -161,6 +161,9 @@ pub struct ProcessesComponent {
     /// scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
     /// user changes it (--update-rate, or the +/- keys).
     scan_interval_ms: Option<Arc<AtomicU64>>,
+    /// Flips the CPU%-descending default sort to ascending; toggled by
+    /// [`Action::ToggleProcessSortOrder`].
+    sort_reversed: bool,
 }
 
 impl ProcessesComponent {
@@ -331,6 +334,7 @@ impl Component for ProcessesComponent {
                     scan_interval_ms.store(ms, Ordering::Relaxed);
                 }
             }
+            Action::ToggleProcessSortOrder => self.sort_reversed = !self.sort_reversed,
             Action::Update(since) => {
                 if let Some(rx) = self.rx.as_mut() {
                     let mut latest: Option<Vec<BrtProcess>> = None;
@@ -379,6 +383,14 @@ impl Component for ProcessesComponent {
                         self.cpu_history.retain(|pid, _| live_pids.contains(pid));
                         self.cpu_window_anchor
                             .retain(|pid, _| live_pids.contains(pid));
+                        processes.sort_by(|a, b| {
+                            b.cpu
+                                .partial_cmp(&a.cpu)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                        if self.sort_reversed {
+                            processes.reverse();
+                        }
                         self.processes = processes;
                         info!("Updated {} processes.", self.processes.len());
                         self.scrollbar_state =
@@ -656,6 +668,72 @@ mod tests {
         component.update(Action::Update(1000)).unwrap();
 
         assert_eq!(component.processes[0].cpu, 0.0);
+    }
+
+    #[test]
+    fn toggle_process_sort_order_reverses_the_cpu_sort() {
+        let (tx, rx) = std_mpsc::channel();
+        let ticks_per_second = procfs::ticks_per_second();
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            cpu_window_anchor: HashMap::from([
+                (1, (0, Duration::ZERO)),
+                (2, (0, Duration::ZERO)),
+                (3, (0, Duration::ZERO)),
+            ]),
+            ..Default::default()
+        };
+
+        tx.send(vec![
+            BrtProcess {
+                pid: 1,
+                cpu_ticks: ticks_per_second / 10,
+                ..Default::default()
+            },
+            BrtProcess {
+                pid: 2,
+                cpu_ticks: ticks_per_second / 2,
+                ..Default::default()
+            },
+            BrtProcess {
+                pid: 3,
+                cpu_ticks: ticks_per_second,
+                ..Default::default()
+            },
+        ])
+        .unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
+        assert_eq!(
+            pids,
+            vec![3, 2, 1],
+            "default sort should be CPU% descending"
+        );
+
+        tx.send(vec![
+            BrtProcess {
+                pid: 1,
+                cpu_ticks: ticks_per_second / 10 * 2,
+                ..Default::default()
+            },
+            BrtProcess {
+                pid: 2,
+                cpu_ticks: ticks_per_second / 2 * 2,
+                ..Default::default()
+            },
+            BrtProcess {
+                pid: 3,
+                cpu_ticks: ticks_per_second * 2,
+                ..Default::default()
+            },
+        ])
+        .unwrap();
+        component.update(Action::ToggleProcessSortOrder).unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![1, 2, 3], "toggled sort should be CPU% ascending");
     }
 
     #[test]

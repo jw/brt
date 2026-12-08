@@ -38,6 +38,8 @@ pub enum Action {
     Error(String),
     /// Show or hide the debug panel.
     ToggleDebug,
+    /// Reverses the process list's sort order (ascending instead of descending).
+    ToggleProcessSortOrder,
     /// Make the data-refresh clock tick less often.
     IncreaseUpdateInterval,
     /// Make the data-refresh clock tick more often.
