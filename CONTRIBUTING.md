@@ -1,5 +1,7 @@
 # Contributing
 
+See [DEVELOPMENT.md](DEVELOPMENT.md) for dev workflow details (e.g. ADRs).
+
 ## Commit messages
 
 Commits are a single line: a gitmoji followed by a short description of
