@@ -72,6 +72,9 @@ jobs:
       - name: Generate coverage
         run: cargo make coverage
       - name: Upload to codecov.io
+        # Dependabot PRs don't get repo secrets, so CODECOV_TOKEN is empty there
+        # and the upload fails; don't block the PR on it.
+        continue-on-error: ${{ github.actor == 'dependabot[bot]' }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
