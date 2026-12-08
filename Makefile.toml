@@ -61,6 +61,13 @@ args = [
     "--all-targets",
 ]
 
+[tasks.coverage]
+clear = true
+description = "Generate a test coverage report"
+install_crate = { crate_name = "cargo-llvm-cov", binary = "cargo-llvm-cov", test_arg = "--version" }
+command = "cargo"
+args = ["llvm-cov", "--all-targets", "--lcov", "--output-path", "lcov.info"]
+
 [tasks.clippy]
 description = "Run Clippy for linting"
 command = "cargo"

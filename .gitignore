@@ -1,4 +1,5 @@
 /target
+/lcov.info
 .env
 .idea
 .claude/settings.local.json
