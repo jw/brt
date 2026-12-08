@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 — 2026-12-08
+
+- 👷 Build upload-assets with cargo-zigbuild to fix the aarch64-gnu link failure
+- ⬆️ Bump libc to 0.2.191 to fix the missing musl statx bindings
+
 ## 0.5.0 — 2026-12-08
 
 - 🔥 Drop the uptime widget from cpu's top border
