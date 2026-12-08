@@ -10,6 +10,11 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_HUSKY_DONT_INSTALL_HOOKS: true
 
+# Read-only by default; only the jobs that actually need to write (release,
+# upload-assets) carry their own narrower `permissions:` override below.
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
