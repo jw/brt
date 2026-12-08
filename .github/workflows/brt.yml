@@ -104,7 +104,6 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
-      should_release: ${{ steps.version.outputs.should_release }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -123,39 +122,27 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Install cargo-semantic-release build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgit2-dev pkg-config libssl-dev
-
-      - name: Install cargo-semantic-release
-        run: cargo install --locked cargo-semantic-release
-
-      # Classifies the commits since the last tag (major > minor > patch
-      # > nothing) via cargo-semantic-release, same as this project's own
-      # gitmoji commit convention. Falls through to releasing as-is,
-      # unbumped, when Cargo.toml's current version has no tag yet (a
-      # manual minor/major bump landed on main).
+      # Bumps the patch version, unless Cargo.toml's current version has
+      # no tag yet (a manual minor/major bump landed on main) — then that
+      # version is released as-is instead of being bumped past.
       - name: Determine release version
         id: version
         run: |
           current=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
           last_tag=$(git tag --sort=-v:refname | head -n1)
-          next=$(cargo semantic-release version --noop | grep '^Next version:' | awk '{print $3}')
-          if [ "$next" = "$current" ] && git rev-parse -q --verify "refs/tags/$current" >/dev/null; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing to release: $current is already tagged and no commit since warrants a bump."
+          if git rev-parse -q --verify "refs/tags/$current" >/dev/null; then
+            IFS=. read -r major minor patch <<< "$current"
+            version="$major.$minor.$((patch + 1))"
+            sed -i "0,/^version = \"/{s/^version = \".*\"/version = \"$version\"/}" Cargo.toml
+            cargo check --quiet
           else
-            if [ "$next" != "$current" ]; then
-              sed -i "0,/^version = \"/{s/^version = \".*\"/version = \"$next\"/}" Cargo.toml
-              cargo check --quiet
-            fi
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            echo "version=$next" >> "$GITHUB_OUTPUT"
-            echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
+            version="$current"
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
 
       - name: Update CHANGELOG.md
         id: changelog
-        if: steps.version.outputs.should_release == 'true'
         run: |
           version="${{ steps.version.outputs.version }}"
           last_tag="${{ steps.version.outputs.last_tag }}"
@@ -178,7 +165,6 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Commit, tag and push
-        if: steps.version.outputs.should_release == 'true'
         run: |
           git add Cargo.toml Cargo.lock CHANGELOG.md
           git commit -m "🔖 Release ${{ steps.version.outputs.version }} [skip release]"
@@ -187,13 +173,11 @@ jobs:
           git push origin "${{ steps.version.outputs.version }}"
 
       - name: Publish to crates.io
-        if: steps.version.outputs.should_release == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: cargo publish
 
       - name: Create GitHub release
-        if: steps.version.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -204,7 +188,6 @@ jobs:
   upload-assets:
     name: Upload release binaries
     needs: release
-    if: needs.release.outputs.should_release == 'true'
     strategy:
       fail-fast: false
       matrix:

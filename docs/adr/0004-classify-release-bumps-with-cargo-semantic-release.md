@@ -1,6 +1,9 @@
 # Classify release bumps with cargo-semantic-release
 
-* Status: accepted
+* Status: deprecated — reverted in brt.yml; cargo-semantic-release's published
+  crate (1.0.0) doesn't have the `version`/`--noop` CLI this decision relies
+  on yet (only an unreleased 2.0.0, pending review). Revisit once that's
+  published.
 * Date: 2026-12-08
 
 Technical Story: #59
