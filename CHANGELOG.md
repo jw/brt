@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10 — 2026-12-08
+
+- ⬆️ Bump actions/checkout and codecov/codecov-action to v7 to drop the Node 20 deprecation warnings
+
 ## 0.3.9 — 2026-12-08
 
 - ⏪️ Revert cargo-semantic-release release-job integration, deprecate ADR-0004 (#59)
