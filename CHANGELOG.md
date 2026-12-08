@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2 — 2026-12-08
+
+- 👷 Add a CodeQL workflow for Rust SAST and bump scorecard's upload-sarif to v4
+- 🔧 Default brt.yml to read-only permissions, narrowed per job
+- 🔧 Add Dependabot config for cargo and github-actions
+- 📄 Add SECURITY.md pointing at GitHub private vulnerability reporting
+- 📄 Add LICENSE (EUPL-1.2), matching Cargo.toml's declared license
+
 ## 0.5.1 — 2026-12-08
 
 - 👷 Build upload-assets with cargo-zigbuild to fix the aarch64-gnu link failure
