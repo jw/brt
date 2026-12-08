@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.8 — 2026-12-08
+
+- 🐛 Pin ossf/scorecard-action to v2.6.0 since the action has no floating v2 tag
+
 ## 0.3.7 — 2026-12-08
 
 - ✨ Sort the process list by CPU% and add a key to reverse it (#37)
