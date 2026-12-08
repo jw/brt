@@ -26,11 +26,9 @@ use tracing::{error, info};
 use uzers::get_user_by_uid;
 
 /// One process snapshot, as read from `/proc/<pid>` at a point in time.
-#[allow(dead_code)]
 #[derive(Default, Clone, Debug)]
 pub struct BrtProcess {
     pub pid: i32,
-    pub ppid: i32,
     pub program: String,
     pub command: String,
     pub number_of_threads: i64,
@@ -65,7 +63,6 @@ impl TryFrom<Process> for BrtProcess {
         if let Ok(stat) = process.stat() {
             Ok(Self {
                 pid: stat.pid,
-                ppid: stat.ppid,
                 program: stat.comm,
                 command: get_cmdline_as_string(&process),
                 number_of_threads: stat.num_threads,
