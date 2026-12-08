@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-08
+
+- 🔥 Drop the uptime widget from cpu's top border
+- ✨ Give CpuComponent a bordered per-core table, absorbing Header's clock/battery/uptime/interval controls
+- ⬆️ Pin crate-ci/typos to v1.53.0 to drop the deprecated floating v1 tag warning
+- 🖼️ Show the 0.4.0 screenshot in the README
+
 ## 0.4.0 — 2026-12-08
 
 - ✨ Re-wire release-job classification to cargo-semantic-release 2.0.0-rc.1 (#59)
