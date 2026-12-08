@@ -6,7 +6,7 @@ This is going to be btop in rust.
 
 [![Crate Badge]][Crate] [![Deps.rs Badge]][Deps.rs] [![OpenSSF Scorecard Badge]][OpenSSF Scorecard] [![Codecov Badge]][Codecov]
 
-<img src="https://github.com/jw/brt/blob/main/docs/screenshot-0.3.4.png?raw=true" width="80%" alt="brt screenshot"/>
+[//]: # (<img src="https://github.com/jw/brt/blob/main/docs/screenshots/screenshot-0.3.4.png?raw=true" width="80%" alt="brt screenshot"/>)
 
 </div>
 
