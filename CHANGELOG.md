@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 — 2026-12-08
+
+- ♻️ Route the lint job's typo check through cargo make lint-typos, drop the unconfigured cargo-deny step
+
 ## 0.5.3 — 2026-12-08
 
 - 🔧 Don't block coverage upload on Dependabot PRs (no CODECOV_TOKEN access)
