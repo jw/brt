@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+- ✨ Re-wire release-job classification to cargo-semantic-release 2.0.0-rc.1 (#59)
+
 ## 0.3.10 — 2026-12-08
 
 - ⬆️ Bump actions/checkout and codecov/codecov-action to v7 to drop the Node 20 deprecation warnings
