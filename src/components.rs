@@ -17,7 +17,6 @@ pub mod fps;
 pub mod graph;
 pub mod mem;
 pub mod processes;
-pub mod uptime;
 
 /// `Component` is a trait that represents a visual and interactive element of the user interface.
 ///

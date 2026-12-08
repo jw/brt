@@ -6,7 +6,6 @@
 
 use super::battery::BatteryComponent;
 use super::graph::block_bar;
-use super::uptime::UptimeWidget;
 use super::{Component, RowSize};
 use crate::action::Action;
 use chrono::{DateTime, Local};
@@ -108,24 +107,18 @@ fn per_core_lines<'a>(percentages: &[f64], columns: usize, width: u16) -> Vec<Li
         .collect()
 }
 
-/// Combines battery, uptime and the update-interval control into one
+/// Combines battery and the update-interval control into one
 /// right-aligned title line, sharing the top border with "cpu" and the
 /// clock (adapted from the now-removed `Header`'s `right_block`).
-fn right_title<'a>(
-    battery_line: &Line<'a>,
-    uptime_line: &Line<'a>,
-    update_interval_ms: u64,
-) -> Line<'a> {
+fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
     let mut spans = battery_line.spans.clone();
-    spans.push(Span::raw("  "));
-    spans.extend(uptime_line.spans.clone());
     spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
     Line::from(spans)
 }
 
 /// Renders the "cpu" panel: a model/bar/%/temp/watts summary line, a
 /// per-core usage table, and a load-average line, bordered like
-/// `mem.rs`/`disk.rs`/`processes.rs`, with the clock/battery/uptime/
+/// `mem.rs`/`disk.rs`/`processes.rs`, with the clock/battery/
 /// update-interval controls on the top border.
 #[derive(Default)]
 pub struct CpuComponent<'a> {
@@ -158,8 +151,6 @@ pub struct CpuComponent<'a> {
     load_average: Option<(f32, f32, f32)>,
     /// Nested rather than duplicated: delegates battery formatting to [`BatteryComponent`].
     battery: BatteryComponent<'a>,
-    /// Nested rather than duplicated: delegates uptime formatting to [`UptimeWidget`].
-    uptime: UptimeWidget<'a>,
     /// Refreshed on [`Action::Render`], not every tick, so it only recomputes as often as it's drawn.
     time: DateTime<Local>,
     /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
@@ -279,9 +270,8 @@ impl Component for CpuComponent<'_> {
     /// On [`Action::Update`]: forwards to the nested battery, lazily reads
     /// the model name and probes sensor paths (once), then refreshes
     /// temperature, power, system-wide and per-core CPU% and the load
-    /// average. [`Action::Tick`] forwards to the nested uptime widget;
-    /// [`Action::Render`] refreshes the clock; [`Action::UpdateIntervalChanged`]
-    /// stores the interval for display.
+    /// average. [`Action::Render`] refreshes the clock;
+    /// [`Action::UpdateIntervalChanged`] stores the interval for display.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Update(since) => {
@@ -358,9 +348,6 @@ impl Component for CpuComponent<'_> {
                     Err(err) => error!("Failed to read /proc/loadavg: {err:?}"),
                 }
             }
-            Action::Tick => {
-                let _ = self.uptime.update(Action::Tick);
-            }
             Action::Render => {
                 self.time = Local::now();
             }
@@ -372,16 +359,12 @@ impl Component for CpuComponent<'_> {
         Ok(None)
     }
 
-    /// Draws the bordered "cpu" block: "cpu"/clock/battery+uptime+interval
-    /// on the top border, then the model+bar+%/temp/watts summary line,
-    /// the per-core table, and a load-average line.
+    /// Draws the bordered "cpu" block: "cpu"/clock/battery+interval on the
+    /// top border, then the model+bar+%/temp/watts summary line, the
+    /// per-core table, and a load-average line.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let time_text = self.time.format("%H:%M:%S%.3f").to_string();
-        let right_line = right_title(
-            &self.battery.line,
-            &self.uptime.line,
-            self.update_interval_ms,
-        );
+        let right_line = right_title(&self.battery.line, self.update_interval_ms);
 
         let block = Block::default()
             .title_top(Line::from("cpu").alignment(Alignment::Left))
