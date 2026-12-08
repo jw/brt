@@ -228,6 +228,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # The GitHub-hosted runner's own cross gcc/binutils for
+      # aarch64-unknown-linux-gnu (and cross-rs's default image, which
+      # uses the same toolchain family) fail to link std's weak `statx`
+      # reference ("undefined reference to `statx'"); zig's bundled
+      # lld+glibc links it correctly, so all four targets build via
+      # cargo-zigbuild instead of plain cargo/cross.
+      - name: Install zig
+        uses: mlugg/setup-zig@v2.2.1
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@cargo-zigbuild
+
       - name: Build and upload binary
         uses: taiki-e/upload-rust-binary-action@v1
         with:
@@ -236,3 +247,4 @@ jobs:
           archive: brt-$tag-$target
           checksum: sha256
           ref: refs/tags/${{ needs.release.outputs.version }}
+          build-tool: cargo-zigbuild
