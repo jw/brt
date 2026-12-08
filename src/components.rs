@@ -15,7 +15,6 @@ pub mod disk;
 pub mod footer;
 pub mod fps;
 pub mod graph;
-pub mod header;
 pub mod mem;
 pub mod processes;
 pub mod uptime;
@@ -136,7 +135,7 @@ pub trait Component {
     /// layout. `percent == 0` means a fixed row that always wants exactly
     /// `min`; `percent > 0` means a flexible row wanting that share of
     /// whatever space is left, optionally clamped by `min`/`max`. The
-    /// default suits any fixed single-line row (`Header`, `Footer`, ...).
+    /// default suits any fixed single-line row (`Footer`, ...).
     fn row_size(&self) -> RowSize {
         RowSize {
             min: 1,

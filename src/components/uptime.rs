@@ -21,7 +21,7 @@ const MONTH: u64 = WEEK * WEEK_MOD;
 
 #[derive(Debug, Clone, Default)]
 pub struct UptimeWidget<'a> {
-    pub widget: Paragraph<'a>,
+    pub line: Line<'a>,
     duration: Duration,
 }
 
@@ -53,11 +53,9 @@ fn as_pretty_uptime(duration: Duration) -> String {
         .join(", ")
 }
 
-fn widget<'a>(uptime: &mut UptimeWidget) -> Paragraph<'a> {
+fn line<'a>(uptime: &UptimeWidget) -> Line<'a> {
     let message = format!("up {}", as_pretty_uptime(uptime.duration));
-    let span = Span::styled(message, Style::new().dim());
-    let paragraph = Paragraph::new(span).right_aligned();
-    paragraph
+    Line::from(Span::styled(message, Style::new().dim()))
 }
 
 impl Component for UptimeWidget<'_> {
@@ -69,7 +67,7 @@ impl Component for UptimeWidget<'_> {
                     let f = BufReader::new(f);
                     if let Ok(uptime) = Uptime::from_read(f) {
                         self.duration = Duration::new(uptime.uptime as u64, 0);
-                        self.widget = widget(self);
+                        self.line = line(self);
                     };
                 }
             }
@@ -82,7 +80,7 @@ impl Component for UptimeWidget<'_> {
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        frame.render_widget(self.widget.clone(), area);
+        frame.render_widget(Paragraph::new(self.line.clone()), area);
         Ok(())
     }
 }

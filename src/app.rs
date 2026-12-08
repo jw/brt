@@ -9,7 +9,6 @@ use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
 use crate::components::disk::DiskComponent;
 use crate::components::footer::Footer;
-use crate::components::header::Header;
 use crate::components::mem::MemComponent;
 use crate::components::processes::ProcessesComponent;
 use crate::{
@@ -38,8 +37,7 @@ pub struct App {
     frame_rate: f64,
     update_rate: f64,
     update_interval_ms: u64,
-    header: Header<'static>,
-    cpu: CpuComponent,
+    cpu: CpuComponent<'static>,
     mem: MemComponent,
     disk: DiskComponent,
     processes: ProcessesComponent,
@@ -68,7 +66,6 @@ impl App {
             frame_rate,
             update_rate,
             update_interval_ms: (1000.0 / update_rate).round() as u64,
-            header: Header::default(),
             cpu: CpuComponent::default(),
             mem: MemComponent::default(),
             disk: DiskComponent::default(),
@@ -214,9 +211,8 @@ impl App {
         Ok(())
     }
 
-    fn components_mut(&mut self) -> [&mut dyn Component; 7] {
+    fn components_mut(&mut self) -> [&mut dyn Component; 6] {
         [
-            &mut self.header,
             &mut self.cpu,
             &mut self.mem,
             &mut self.disk,
@@ -235,11 +231,10 @@ impl App {
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            let [header_area, cpu_area, mem_area, disk_area, processes_area, debug_area, footer_area] =
+            let [cpu_area, mem_area, disk_area, processes_area, debug_area, footer_area] =
                 layout_rows(
                     frame.area(),
                     [
-                        self.header.row_size(),
                         self.cpu.row_size(),
                         self.mem.row_size(),
                         self.disk.row_size(),
@@ -249,7 +244,6 @@ impl App {
                     ],
                 );
             for (component, area) in [
-                (&mut self.header as &mut dyn Component, header_area),
                 (&mut self.cpu as &mut dyn Component, cpu_area),
                 (&mut self.mem as &mut dyn Component, mem_area),
                 (&mut self.disk as &mut dyn Component, disk_area),
