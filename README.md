@@ -4,7 +4,7 @@
 
 This is going to be btop in rust.
 
-[![Crate Badge]][Crate] [![Deps.rs Badge]][Deps.rs] [![OpenSSF Scorecard Badge]][OpenSSF Scorecard]
+[![Crate Badge]][Crate] [![Deps.rs Badge]][Deps.rs] [![OpenSSF Scorecard Badge]][OpenSSF Scorecard] [![Codecov Badge]][Codecov]
 
 <img src="https://github.com/jw/brt/blob/main/docs/screenshot-0.3.4.png?raw=true" width="80%" alt="brt screenshot"/>
 
@@ -15,4 +15,6 @@ This is going to be btop in rust.
 [Crate Badge]: https://img.shields.io/crates/v/brt?logo=rust&style=flat-square
 [OpenSSF Scorecard Badge]: https://api.scorecard.dev/projects/github.com/jw/brt/badge
 [OpenSSF Scorecard]: https://scorecard.dev/viewer/?uri=github.com/jw/brt
+[Codecov Badge]: https://codecov.io/gh/jw/brt/graph/badge.svg
+[Codecov]: https://codecov.io/gh/jw/brt
 [Crate]: https://crates.io/crates/brt
