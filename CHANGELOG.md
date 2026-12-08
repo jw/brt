@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.9 — 2026-12-08
+
+- ⏪️ Revert cargo-semantic-release release-job integration, deprecate ADR-0004 (#59)
+- 📝 Record ADR-0004 for the cargo-semantic-release release classification (#59)
+- ✨ Classify release bumps with cargo-semantic-release instead of always patch (#59)
+- 🚚 Move screenshots into docs/screenshots and update the README's (commented-out) image path
+- 📝 Document the pyadr ADR workflow in a new DEVELOPMENT.md
+- 🔨 Adopt pyadr for ADR lifecycle (propose/accept/reject/toc), renaming records to match
+- 📝 Add ADRs for the process-scan thread, Component's default stubs, and coverage tooling (#56)
+
 ## 0.3.8 — 2026-12-08
 
 - 🐛 Pin ossf/scorecard-action to v2.6.0 since the action has no floating v2 tag
