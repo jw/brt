@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.7 — 2026-12-08
+
+- ✨ Sort the process list by CPU% and add a key to reverse it (#37)
+- ⬆️ Upgrade sysinfo to 0.40, adapting DiskComponent to its fallible Disks::new and Deref-based list access
+- ✨ Publish coverage to Codecov and show a badge in the README
+- 🐛 Add the missing coverage cargo-make task that CI's coverage job already calls
+- 🔧 Add OpenSSF Scorecard workflow and README badge
+- 🔨 Make pre-commit run only cargo make lint-style, leaving the full ci suite on pre-push
+- ⚰️ Remove BrtProcess.ppid, the last dead field hidden by processes.rs's old allow(dead_code)
+
 ## 0.3.6 — 2026-12-06
 
 - ✨ Add DiskComponent: a disks panel showing per-mount used/total/percent
