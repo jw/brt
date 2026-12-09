@@ -150,3 +150,134 @@ pub struct RowSize {
     pub max: Option<u16>,
     pub percent: u16,
 }
+
+#[cfg(test)]
+mod tests {
+    use crossterm::event::{KeyCode, KeyModifiers, MouseEventKind};
+
+    use super::*;
+
+    /// Implements only `draw` (the trait's one method with no default),
+    /// so every other method below exercises the trait's own default.
+    struct Minimal;
+
+    impl Component for Minimal {
+        fn draw(&mut self, _frame: &mut Frame, _area: Rect) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn key_event() -> KeyEvent {
+        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty())
+    }
+
+    fn mouse_event() -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        }
+    }
+
+    #[test]
+    fn register_action_handler_default_succeeds_without_sending_anything() {
+        let mut component = Minimal;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+        component.register_action_handler(tx).unwrap();
+
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn register_config_handler_default_succeeds() {
+        let mut component = Minimal;
+
+        component
+            .register_config_handler(Config::default())
+            .unwrap();
+    }
+
+    #[test]
+    fn init_default_succeeds() {
+        let mut component = Minimal;
+
+        component.init(Size::new(80, 24)).unwrap();
+    }
+
+    #[test]
+    fn handle_key_event_default_returns_no_action() {
+        let mut component = Minimal;
+
+        assert_eq!(component.handle_key_event(key_event()).unwrap(), None);
+    }
+
+    #[test]
+    fn handle_mouse_event_default_returns_no_action() {
+        let mut component = Minimal;
+
+        assert_eq!(component.handle_mouse_event(mouse_event()).unwrap(), None);
+    }
+
+    #[test]
+    fn update_default_returns_no_action() {
+        let mut component = Minimal;
+
+        assert_eq!(component.update(Action::Tick).unwrap(), None);
+    }
+
+    #[test]
+    fn row_size_default_is_a_single_fixed_line() {
+        let component = Minimal;
+
+        assert_eq!(
+            component.row_size(),
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn handle_events_default_delegates_key_events_to_handle_key_event() {
+        let mut component = Minimal;
+
+        // `Minimal` doesn't override `handle_key_event`, so this exercises
+        // `handle_events`'s dispatch, not just its own default body.
+        assert_eq!(
+            component
+                .handle_events(Some(Event::Key(key_event())))
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn handle_events_default_delegates_mouse_events_to_handle_mouse_event() {
+        let mut component = Minimal;
+
+        assert_eq!(
+            component
+                .handle_events(Some(Event::Mouse(mouse_event())))
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn handle_events_default_ignores_non_key_mouse_events() {
+        let mut component = Minimal;
+
+        assert_eq!(component.handle_events(Some(Event::Tick)).unwrap(), None);
+    }
+
+    #[test]
+    fn handle_events_default_ignores_a_missing_event() {
+        let mut component = Minimal;
+
+        assert_eq!(component.handle_events(None).unwrap(), None);
+    }
+}
