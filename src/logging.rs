@@ -114,6 +114,75 @@ impl<'a> fmt::MakeWriter<'a> for LogBuffer {
 mod tests {
     use super::*;
     use std::io::Write;
+    use tracing_subscriber::fmt::MakeWriter;
+
+    // `init()` resolves its data directory from the `BRT_DATA` env var via
+    // a lazy_static (`config::DATA_FOLDER`), cached for the rest of the
+    // process. Point it at an empty temp dir before the one test below
+    // that calls `init()`, so it doesn't depend on, or write into, whatever
+    // real data directory happens to exist on the machine running `cargo
+    // test` (mirrors config.rs's `use_isolated_config_dir`).
+    fn use_isolated_data_dir() -> std::path::PathBuf {
+        static INIT: std::sync::Once = std::sync::Once::new();
+        let dir = std::env::temp_dir().join("brt-test-logging-data");
+        INIT.call_once(|| {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::env::set_var("BRT_DATA", &dir);
+        });
+        dir
+    }
+
+    #[test]
+    fn flush_is_a_noop_that_succeeds() {
+        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+
+        buffer.flush().unwrap();
+    }
+
+    #[test]
+    fn make_writer_shares_the_same_backing_buffer() {
+        let buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+
+        buffer
+            .make_writer()
+            .write_all(b"from the writer\n")
+            .unwrap();
+
+        assert_eq!(buffer.lines(), vec!["from the writer".to_string()]);
+    }
+
+    #[test]
+    fn default_returns_the_shared_global_log_buffer() {
+        // `LogBuffer::default()` must hand back a handle to the one global
+        // `LOG_BUFFER` (so every `fmt::layer()` that falls back to it
+        // shares the debug panel's buffer), not a fresh, independent one.
+        LogBuffer::default()
+            .write_all(b"default-returns-the-shared-global-log-buffer marker\n")
+            .unwrap();
+
+        assert!(LOG_BUFFER
+            .lines()
+            .iter()
+            .any(|line| line.contains("default-returns-the-shared-global-log-buffer")));
+    }
+
+    #[test]
+    fn init_writes_to_both_the_log_file_and_the_debug_buffer() {
+        let data_dir = use_isolated_data_dir();
+
+        // `try_init()` installs the global `tracing` subscriber, which can
+        // only succeed once per process; this is the only test allowed to
+        // call `init()`.
+        init(true).unwrap();
+
+        tracing::info!("init-writes-to-both-the-log-file-and-the-debug-buffer marker");
+
+        let contents = std::fs::read_to_string(data_dir.join(LOG_FILE.clone())).unwrap();
+        assert!(contents.contains("init-writes-to-both-the-log-file-and-the-debug-buffer"));
+        assert!(LOG_BUFFER.lines().iter().any(|line| {
+            line.contains("init-writes-to-both-the-log-file-and-the-debug-buffer")
+        }));
+    }
 
     #[test]
     fn write_trims_to_capacity_dropping_the_oldest_lines() {

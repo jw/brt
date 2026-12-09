@@ -77,3 +77,49 @@ macro_rules! trace_dbg {
                 trace_dbg!(level: tracing::Level::DEBUG, $ex)
         };
 }
+
+// `init()` itself isn't covered by a test: it installs the process-wide
+// panic hook and `color_eyre`'s error hook, each only installable once per
+// process, and the hook it installs ends with `std::process::exit`. Calling
+// it from a test would hijack every later panic in the same test binary —
+// including an unrelated test's assertion failure — into that hook's
+// `process::exit`, killing the whole `cargo test`/`cargo llvm-cov` run
+// instead of reporting a clean failure.
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn trace_dbg_returns_the_value_of_the_expression_unchanged() {
+        assert_eq!(trace_dbg!(2 + 2), 4);
+    }
+
+    #[test]
+    fn trace_dbg_with_an_explicit_level_returns_the_value_unchanged() {
+        assert_eq!(trace_dbg!(level: tracing::Level::INFO, "hello"), "hello");
+    }
+
+    #[test]
+    fn trace_dbg_with_an_explicit_target_and_level_returns_the_value_unchanged() {
+        assert_eq!(
+            trace_dbg!(target: "custom-target", level: tracing::Level::WARN, 7),
+            7
+        );
+    }
+
+    #[test]
+    fn trace_dbg_evaluates_the_expression_exactly_once() {
+        let calls = std::cell::Cell::new(0);
+        let next = || {
+            calls.set(calls.get() + 1);
+            calls.get()
+        };
+
+        // The macro binds `$ex` once via `match $ex { value => ... }` and
+        // then both logs and returns `value`; if a future edit made it
+        // substitute `$ex` textually in two places instead, this would
+        // return 1 but leave `calls` at 2.
+        let result = trace_dbg!(next());
+
+        assert_eq!(result, 1);
+        assert_eq!(calls.get(), 1);
+    }
+}
