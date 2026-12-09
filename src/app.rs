@@ -305,7 +305,212 @@ fn layout_rows<const N: usize>(area: Rect, sizes: [RowSize; N]) -> [Rect; N] {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::HashMap, time::Duration};
+
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    use crate::config::KeyBindings;
+
     use super::*;
+
+    fn app_with_keybinding(sequence: Vec<KeyEvent>, action: Action) -> App {
+        let mut bindings = HashMap::new();
+        bindings.insert(sequence, action);
+        let mut keybindings = KeyBindings::default();
+        keybindings.insert(Mode::Home, bindings);
+        let config = Config {
+            keybindings,
+            ..Config::default()
+        };
+        App::new(4.0, 60.0, 5.0, config).unwrap()
+    }
+
+    fn drain_actions(app: &mut App) -> Vec<Action> {
+        std::iter::from_fn(|| app.action_rx.try_recv().ok()).collect()
+    }
+
+    #[tokio::test]
+    async fn new_computes_update_interval_ms_from_the_update_rate() {
+        let evenly = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        assert_eq!(evenly.update_interval_ms, 200);
+
+        let rounded = App::new(4.0, 60.0, 3.0, Config::default()).unwrap();
+        assert_eq!(rounded.update_interval_ms, 333);
+    }
+
+    #[tokio::test]
+    async fn new_starts_in_the_default_running_state() {
+        let app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+
+        assert!(!app.should_quit);
+        assert!(!app.should_suspend);
+        assert_eq!(app.mode, Mode::Home);
+        assert!(app.last_tick_key_events.is_empty());
+    }
+
+    #[test]
+    fn handle_key_event_sends_the_bound_action_for_a_single_key() {
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
+        let mut app = app_with_keybinding(vec![key], Action::Quit);
+
+        app.handle_key_event(key).unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Quit]);
+        assert!(app.last_tick_key_events.is_empty());
+    }
+
+    #[test]
+    fn handle_key_event_does_nothing_when_the_mode_has_no_keybindings() {
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+
+        app.handle_key_event(key).unwrap();
+
+        assert!(drain_actions(&mut app).is_empty());
+        assert!(app.last_tick_key_events.is_empty());
+    }
+
+    #[test]
+    fn handle_key_event_accumulates_unmatched_keys_until_a_multikey_sequence_matches() {
+        let g = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::empty());
+        let mut app = app_with_keybinding(vec![g, g], Action::ToggleDebug);
+
+        app.handle_key_event(g).unwrap();
+        assert!(
+            drain_actions(&mut app).is_empty(),
+            "a single 'g' isn't bound on its own"
+        );
+        assert_eq!(app.last_tick_key_events, vec![g]);
+
+        app.handle_key_event(g).unwrap();
+        assert_eq!(drain_actions(&mut app), vec![Action::ToggleDebug]);
+        assert_eq!(app.last_tick_key_events, vec![g, g]);
+    }
+
+    #[tokio::test]
+    async fn handle_events_tick_enqueues_a_tick_action() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        tui.event_tx.send(Event::Tick).unwrap();
+
+        app.handle_events(&mut tui).await.unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Tick]);
+    }
+
+    #[tokio::test]
+    async fn handle_events_update_enqueues_an_update_action_with_the_elapsed_millis() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        tui.event_tx
+            .send(Event::Update(Duration::from_millis(42)))
+            .unwrap();
+
+        app.handle_events(&mut tui).await.unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Update(42)]);
+    }
+
+    #[tokio::test]
+    async fn handle_events_resize_enqueues_a_resize_action() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        tui.event_tx.send(Event::Resize(100, 40)).unwrap();
+
+        app.handle_events(&mut tui).await.unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Resize(100, 40)]);
+    }
+
+    #[tokio::test]
+    async fn handle_events_key_dispatches_through_the_keymap() {
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
+        let mut app = app_with_keybinding(vec![key], Action::Quit);
+        let mut tui = Tui::new().unwrap();
+        tui.event_tx.send(Event::Key(key)).unwrap();
+
+        app.handle_events(&mut tui).await.unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Quit]);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_tick_drains_the_pending_multikey_sequence() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        app.last_tick_key_events
+            .push(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::empty()));
+        app.action_tx.send(Action::Tick).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert!(app.last_tick_key_events.is_empty());
+    }
+
+    #[tokio::test]
+    async fn handle_actions_quit_sets_should_quit() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        app.action_tx.send(Action::Quit).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert!(app.should_quit);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_suspend_then_resume_toggles_should_suspend() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+
+        app.action_tx.send(Action::Suspend).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert!(app.should_suspend);
+
+        app.action_tx.send(Action::Resume).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert!(!app.should_suspend);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_increase_update_interval_steps_up_the_interval() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new().unwrap();
+        let before = app.update_interval_ms;
+        app.action_tx.send(Action::IncreaseUpdateInterval).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(
+            app.update_interval_ms,
+            before + UPDATE_INTERVAL_STEP_MS as u64
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_actions_decrease_update_interval_does_not_go_below_the_floor() {
+        let update_rate = 1000.0 / MIN_UPDATE_INTERVAL_MS as f64;
+        let mut app = App::new(4.0, 60.0, update_rate, Config::default()).unwrap();
+        assert_eq!(app.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
+        let mut tui = Tui::new().unwrap();
+        app.action_tx.send(Action::DecreaseUpdateInterval).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
+    }
+
+    // `Action::ClearScreen`, `Action::Render`, and `Action::Resize` aren't
+    // covered here. `Terminal::clear` queries the backend's actual cursor
+    // position (a DSR round-trip through the real terminal device) to
+    // restore it afterwards, which errors without a tty — the same
+    // headless constraint as `Tui::enter`/`suspend` (see tui.rs's test
+    // comments). `render`/`handle_resize` would run without erroring, but
+    // `Terminal::draw` writes real ANSI output straight through `Stdout`'s
+    // `Write` impl, which bypasses `cargo test`'s capture (that only
+    // intercepts the `print!`/`println!` macros), so exercising them here
+    // would spew escape codes into every `cargo test` run instead of
+    // staying silent on success.
 
     #[test]
     fn adjust_update_interval_ms_steps_up_and_down() {
