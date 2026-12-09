@@ -115,14 +115,18 @@ impl Tui {
 
     pub fn update_rate(mut self, update_rate: f64) -> Self {
         self.update_rate = update_rate;
-        let _ = self.update_rate_tx.send(update_rate);
+        // `send` is a no-op on a closed channel, and the channel has no
+        // receiver until `start()` subscribes; builder calls like this one
+        // happen before that, so this must use `send_replace`, which sets
+        // the value unconditionally.
+        self.update_rate_tx.send_replace(update_rate);
         self
     }
 
     /// Retargets the running event loop's update interval without
     /// restarting it.
     pub fn set_update_rate(&self, update_rate: f64) {
-        let _ = self.update_rate_tx.send(update_rate);
+        self.update_rate_tx.send_replace(update_rate);
     }
 
     #[allow(dead_code)] // uncomment ".mouse(true)" in app.rs to enable mouse support
@@ -357,6 +361,91 @@ impl Drop for Tui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // `Tui::new` spawns a background task, so these all need a runtime, and
+    // none of them call `enter`/`start`: that would spin up the crossterm
+    // `EventStream`, which needs a real terminal and isn't available in a
+    // headless test run.
+
+    #[tokio::test]
+    async fn new_uses_documented_default_rates_and_capture_flags() {
+        let tui = Tui::new().unwrap();
+
+        assert_eq!(tui.tick_rate, 4.0);
+        assert_eq!(tui.frame_rate, 60.0);
+        assert_eq!(tui.update_rate, 5.0);
+        assert!(!tui.mouse);
+        assert!(!tui.paste);
+    }
+
+    #[tokio::test]
+    async fn builder_methods_set_rates_and_capture_flags() {
+        let tui = Tui::new()
+            .unwrap()
+            .tick_rate(8.0)
+            .frame_rate(30.0)
+            .update_rate(2.0)
+            .mouse(true)
+            .paste(true);
+
+        assert_eq!(tui.tick_rate, 8.0);
+        assert_eq!(tui.frame_rate, 30.0);
+        assert_eq!(tui.update_rate, 2.0);
+        assert!(tui.mouse);
+        assert!(tui.paste);
+    }
+
+    #[tokio::test]
+    async fn update_rate_builder_also_retargets_the_watch_channel() {
+        let tui = Tui::new().unwrap().update_rate(10.0);
+
+        // `event_loop` reads the interval back out of this channel, so the
+        // builder has to update it, not just the `update_rate` field.
+        assert_eq!(*tui.update_rate_tx.subscribe().borrow(), 10.0);
+    }
+
+    #[tokio::test]
+    async fn set_update_rate_signals_an_existing_watcher() {
+        let tui = Tui::new().unwrap();
+        let mut rx = tui.update_rate_tx.subscribe();
+
+        tui.set_update_rate(12.5);
+
+        rx.changed().await.unwrap();
+        assert_eq!(*rx.borrow(), 12.5);
+    }
+
+    #[tokio::test]
+    async fn next_event_returns_the_most_recently_queued_event() {
+        let mut tui = Tui::new().unwrap();
+
+        tui.event_tx.send(Event::Tick).unwrap();
+
+        assert!(matches!(tui.next_event().await, Some(Event::Tick)));
+    }
+
+    #[tokio::test]
+    async fn stop_without_a_running_event_loop_finishes_promptly() {
+        // `Tui::new` leaves `task` as an already-finished no-op spawn, so
+        // `stop` should return without needing to abort anything.
+        let mut tui = Tui::new().unwrap();
+
+        tui.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn exit_without_a_running_event_loop_finishes_promptly() {
+        let mut tui = Tui::new().unwrap();
+
+        tui.exit().await.unwrap();
+    }
+
+    #[test]
+    fn restore_terminal_is_a_noop_when_raw_mode_is_not_enabled() {
+        assert!(!crossterm::terminal::is_raw_mode_enabled().unwrap());
+
+        restore_terminal().unwrap();
+    }
 
     #[tokio::test]
     async fn wait_for_task_does_not_busy_wait_the_executor() {
