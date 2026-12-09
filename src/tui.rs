@@ -86,10 +86,31 @@ impl Tui {
     /// 5Hz) and mouse/paste capture off; chain the builder methods below
     /// to customize before calling [`enter`](Self::enter).
     pub fn new() -> Result<Self> {
+        Self::with_terminal(ratatui::Terminal::new(Backend::new(stdout()))?)
+    }
+
+    /// Builds a `Tui` like [`new`](Self::new), but with a fixed-size
+    /// viewport instead of querying the real terminal size. There's no
+    /// real tty in a headless test run, and crossterm's fallback for that
+    /// (spawning `tput`) fails there too, since `$TERM` is unset, so
+    /// `Terminal::new` can't succeed at all; `Viewport::Fixed` sidesteps
+    /// the query (and the same query `Terminal::draw`'s autoresize would
+    /// otherwise repeat) entirely, by not needing to know the real size.
+    #[cfg(test)]
+    pub(crate) fn new_for_test() -> Result<Self> {
+        Self::with_terminal(ratatui::Terminal::with_options(
+            Backend::new(stdout()),
+            ratatui::TerminalOptions {
+                viewport: ratatui::Viewport::Fixed(ratatui::layout::Rect::new(0, 0, 80, 24)),
+            },
+        )?)
+    }
+
+    fn with_terminal(terminal: ratatui::Terminal<Backend<Stdout>>) -> Result<Self> {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
         let (update_rate_tx, _) = watch::channel(5.0);
         Ok(Self {
-            terminal: ratatui::Terminal::new(Backend::new(stdout()))?,
+            terminal,
             task: tokio::spawn(async {}),
             cancellation_token: CancellationToken::new(),
             event_rx,
@@ -369,7 +390,7 @@ mod tests {
 
     #[tokio::test]
     async fn new_uses_documented_default_rates_and_capture_flags() {
-        let tui = Tui::new().unwrap();
+        let tui = Tui::new_for_test().unwrap();
 
         assert_eq!(tui.tick_rate, 4.0);
         assert_eq!(tui.frame_rate, 60.0);
@@ -380,7 +401,7 @@ mod tests {
 
     #[tokio::test]
     async fn builder_methods_set_rates_and_capture_flags() {
-        let tui = Tui::new()
+        let tui = Tui::new_for_test()
             .unwrap()
             .tick_rate(8.0)
             .frame_rate(30.0)
@@ -397,7 +418,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_rate_builder_also_retargets_the_watch_channel() {
-        let tui = Tui::new().unwrap().update_rate(10.0);
+        let tui = Tui::new_for_test().unwrap().update_rate(10.0);
 
         // `event_loop` reads the interval back out of this channel, so the
         // builder has to update it, not just the `update_rate` field.
@@ -406,7 +427,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_update_rate_signals_an_existing_watcher() {
-        let tui = Tui::new().unwrap();
+        let tui = Tui::new_for_test().unwrap();
         let mut rx = tui.update_rate_tx.subscribe();
 
         tui.set_update_rate(12.5);
@@ -417,7 +438,7 @@ mod tests {
 
     #[tokio::test]
     async fn next_event_returns_the_most_recently_queued_event() {
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
 
         tui.event_tx.send(Event::Tick).unwrap();
 
@@ -428,14 +449,14 @@ mod tests {
     async fn stop_without_a_running_event_loop_finishes_promptly() {
         // `Tui::new` leaves `task` as an already-finished no-op spawn, so
         // `stop` should return without needing to abort anything.
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
 
         tui.stop().await.unwrap();
     }
 
     #[tokio::test]
     async fn exit_without_a_running_event_loop_finishes_promptly() {
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
 
         tui.exit().await.unwrap();
     }

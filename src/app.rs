@@ -390,7 +390,7 @@ mod tests {
     #[tokio::test]
     async fn handle_events_tick_enqueues_a_tick_action() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         tui.event_tx.send(Event::Tick).unwrap();
 
         app.handle_events(&mut tui).await.unwrap();
@@ -401,7 +401,7 @@ mod tests {
     #[tokio::test]
     async fn handle_events_update_enqueues_an_update_action_with_the_elapsed_millis() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         tui.event_tx
             .send(Event::Update(Duration::from_millis(42)))
             .unwrap();
@@ -414,7 +414,7 @@ mod tests {
     #[tokio::test]
     async fn handle_events_resize_enqueues_a_resize_action() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         tui.event_tx.send(Event::Resize(100, 40)).unwrap();
 
         app.handle_events(&mut tui).await.unwrap();
@@ -426,7 +426,7 @@ mod tests {
     async fn handle_events_key_dispatches_through_the_keymap() {
         let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
         let mut app = app_with_keybinding(vec![key], Action::Quit);
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         tui.event_tx.send(Event::Key(key)).unwrap();
 
         app.handle_events(&mut tui).await.unwrap();
@@ -437,7 +437,7 @@ mod tests {
     #[tokio::test]
     async fn handle_actions_tick_drains_the_pending_multikey_sequence() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         app.last_tick_key_events
             .push(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::empty()));
         app.action_tx.send(Action::Tick).unwrap();
@@ -450,7 +450,7 @@ mod tests {
     #[tokio::test]
     async fn handle_actions_quit_sets_should_quit() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         app.action_tx.send(Action::Quit).unwrap();
 
         app.handle_actions(&mut tui).unwrap();
@@ -461,7 +461,7 @@ mod tests {
     #[tokio::test]
     async fn handle_actions_suspend_then_resume_toggles_should_suspend() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
 
         app.action_tx.send(Action::Suspend).unwrap();
         app.handle_actions(&mut tui).unwrap();
@@ -475,7 +475,7 @@ mod tests {
     #[tokio::test]
     async fn handle_actions_increase_update_interval_steps_up_the_interval() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         let before = app.update_interval_ms;
         app.action_tx.send(Action::IncreaseUpdateInterval).unwrap();
 
@@ -492,7 +492,7 @@ mod tests {
         let update_rate = 1000.0 / MIN_UPDATE_INTERVAL_MS as f64;
         let mut app = App::new(4.0, 60.0, update_rate, Config::default()).unwrap();
         assert_eq!(app.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
-        let mut tui = Tui::new().unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
         app.action_tx.send(Action::DecreaseUpdateInterval).unwrap();
 
         app.handle_actions(&mut tui).unwrap();
