@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.5 — 2026-12-09
+
+- 🐛 Fix Tui tests failing in CI by using a Fixed viewport instead of querying the real terminal size
+- ✅ Add tests for logging init and the trace_dbg! macro
+- ✅ Add tests for Component's default trait methods
+- ✅ Add tests for App's event and action handling
+- 🐛 Fix Tui's update-rate retargeting silently no-oping before start(), with tests
+
 ## 0.5.4 — 2026-12-08
 
 - ♻️ Route the lint job's typo check through cargo make lint-typos, drop the unconfigured cargo-deny step
