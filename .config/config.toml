@@ -1,3 +1,7 @@
+# How often the data panels refresh, in milliseconds. `--update-rate`
+# (refreshes per second) overrides this when given.
+update_ms = 1000
+
 [keybindings.home]
 "<q>" = "Quit"
 "<Ctrl-d>" = "Quit"

@@ -21,7 +21,11 @@ async fn main() -> Result<()> {
     logging::init(config.config.debug)?;
 
     let args = Cli::parse();
-    let mut app = App::new(args.tick_rate, args.frame_rate, args.update_rate, config)?;
+    // `--update-rate` wins over `update_ms` from the config when given.
+    let update_rate = args
+        .update_rate
+        .unwrap_or(1000.0 / config.config.update_ms as f64);
+    let mut app = App::new(args.tick_rate, args.frame_rate, update_rate, config)?;
     app.run().await?;
     Ok(())
 }

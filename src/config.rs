@@ -1,10 +1,14 @@
 //! Loads [`Config`]: built-in defaults from `.config/config.toml`
-//! (compiled into the binary), merged with an optional user `brt.toml` in
-//! the platform config dir. Also parses keybinding strings (e.g.
+//! (compiled into the binary), with an optional user `brt.toml` from the
+//! platform config dir layered on top. Also parses keybinding strings (e.g.
 //! `"ctrl-c"`) and style strings (e.g. `"bold red on blue"`) from config
 //! files into `crossterm`/`ratatui` types.
 
-use std::{collections::HashMap, env, path::PathBuf};
+use std::{
+    collections::HashMap,
+    env,
+    path::{Path, PathBuf},
+};
 
 use crate::{action::Action, app::Mode};
 use color_eyre::Result;
@@ -18,12 +22,16 @@ use tracing::info;
 
 const CONFIG: &str = include_str!("../.config/config.toml");
 
-/// The `[config]` section of `brt.toml`/`config.toml`: paths and flags,
-/// as opposed to keybindings/styles.
+/// The top-level keys of `brt.toml`/`config.toml` (flattened into
+/// [`Config`]): settings, as opposed to keybindings/styles.
 #[derive(Clone, Debug, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
     pub debug: bool,
+    /// Data refresh interval in milliseconds. Always set: the built-in
+    /// `config.toml` provides the default, and [`Config::new`] rejects `0`.
+    #[serde(default)]
+    pub update_ms: u64,
 }
 
 /// The app's fully-resolved configuration; build with [`Config::new`].
@@ -55,9 +63,18 @@ impl Config {
     /// keybinding/style the user's file doesn't override from the
     /// defaults, so `brt.toml` only needs to contain overrides.
     pub fn new() -> Result<Self, config::ConfigError> {
+        Self::from_dir(&get_config_dir())
+    }
+
+    /// [`Config::new`] with an explicit config directory, so tests don't
+    /// depend on (or share) the process-wide `BRT_CONFIG` lookup.
+    fn from_dir(config_dir: &Path) -> Result<Self, config::ConfigError> {
         let default_config: Config = toml::from_str(CONFIG).unwrap();
-        let config_dir = get_config_dir();
-        let mut builder = config::Config::builder();
+        // The built-in defaults go in as the lowest-priority source, so
+        // settings in `AppConfig` (not just keybindings/styles, which are
+        // merged by hand below) get their defaults when `brt.toml` omits them.
+        let mut builder = config::Config::builder()
+            .add_source(config::File::from_str(CONFIG, config::FileFormat::Toml));
 
         let config_files = [("brt.toml", config::FileFormat::Toml)];
         let mut found_config = false;
@@ -75,6 +92,14 @@ impl Config {
         }
 
         let mut cfg: Self = builder.build()?.try_deserialize()?;
+
+        // A zero interval becomes an infinite update rate, and so a
+        // zero-length `interval()` in tui.rs, which panics.
+        if cfg.config.update_ms == 0 {
+            return Err(config::ConfigError::Message(
+                "update_ms must be greater than 0".to_string(),
+            ));
+        }
 
         for (mode, default_bindings) in default_config.keybindings.iter() {
             let user_bindings = cfg.keybindings.entry(*mode).or_default();
@@ -484,6 +509,40 @@ mod tests {
             c.config.debug, false,
             "no brt.toml exists in the test environment, so the built-in default should apply"
         );
+    }
+
+    #[test]
+    fn update_ms_defaults_to_1000_when_no_config_file_is_present() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(c.config.update_ms, 1000);
+    }
+
+    // Each test gets its own directory, since they run in parallel.
+    fn config_dir_with_brt_toml(name: &str, contents: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("brt-test-config-{name}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("brt.toml"), contents).unwrap();
+        dir
+    }
+
+    #[test]
+    fn update_ms_in_brt_toml_overrides_the_default() {
+        let dir = config_dir_with_brt_toml("update-ms-override", "update_ms = 500\n");
+        let c = Config::from_dir(&dir).unwrap();
+        assert_eq!(c.config.update_ms, 500);
+        // Keybindings still come from the built-in defaults.
+        assert!(c
+            .keybindings
+            .get(&Mode::Home)
+            .unwrap()
+            .contains_key(&parse_key_sequence("<q>").unwrap()));
+    }
+
+    #[test]
+    fn update_ms_of_zero_is_rejected_instead_of_crashing_later() {
+        let dir = config_dir_with_brt_toml("update-ms-zero", "update_ms = 0\n");
+        assert!(Config::from_dir(&dir).is_err());
     }
 
     #[test]
