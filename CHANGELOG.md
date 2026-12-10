@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — 2026-12-10
+
+- :arrow_up: Bump the cargo group across 1 directory with 10 updates
+
 ## 0.6.0 — 2026-12-10
 
 - 👷 Prefix Dependabot commits with ⬆️ and group cargo updates
