@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-12-10
+
+- 👷 Prefix Dependabot commits with ⬆️ and group cargo updates
+- 📝 Add a usage guide
+- ✨ Add update_ms to the config
+
 ## 0.5.5 — 2026-12-09
 
 - 🐛 Fix Tui tests failing in CI by using a Fixed viewport instead of querying the real terminal size
