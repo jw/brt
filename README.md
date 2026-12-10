@@ -8,6 +8,8 @@ This is going to be btop in rust.
 
   <img src="https://github.com/jw/brt/blob/main/docs/screenshots/screenshot-0.4.0.png?raw=true" width="80%" alt="brt screenshot"/>
 
+See [USAGE.md](USAGE.md) for command-line options, keys and configuration.
+
 </div>
 
 [Deps.rs Badge]: https://deps.rs/repo/github/jw/brt/status.svg?style=flat-square
