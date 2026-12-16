@@ -92,6 +92,13 @@ keeps its built-in default. Top-level keys must come before any `[section]`.
 | `update_ms` | Data refresh interval in milliseconds; must be greater than 0 | `1000` |
 | `debug` | Log at debug level and enable the debug panel (`d`) | `false` |
 | `component_order` | Top-to-bottom order of the 4 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4]` |
+| `move_highlight_color` | Border color of the row currently picked up in move mode | `"yellow"` |
+
+Recognized color names: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
+`cyan`, `white`, their `"bold "`-prefixed brighter variants, `"grayN"`
+(0-23), `"colorN"` (0-255, an 8-bit palette index), `"bright colorN"`, and
+`"rgbRGB"` (e.g. `"rgb500"` for red). An unrecognized name is rejected at
+startup.
 
 ### Keybindings
 
