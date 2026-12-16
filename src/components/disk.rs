@@ -2,8 +2,9 @@
 //! disk showing used/total space and percentage.
 
 use super::graph::block_bar;
-use super::{numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize};
 use crate::action::Action;
+use crate::config::Config;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use ratatui::layout::Rect;
@@ -11,6 +12,10 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use sysinfo::{Disk, Disks};
 use tracing::error;
+
+/// This panel's number, matching its title's superscript digit ("³disks")
+/// and the key that toggles/picks it up.
+const NUMBER: u8 = 3;
 
 fn humansize_options() -> FormatSizeOptions {
     FormatSizeOptions::from(BINARY)
@@ -68,16 +73,28 @@ fn visible_disks(disks: &Disks) -> Vec<&Disk> {
 #[derive(Default)]
 pub struct DiskComponent {
     disks: Option<Disks>,
+    /// Whether this is the row currently picked up in move mode.
+    is_picked: bool,
+    /// Border color to use while picked; `None` until `register_config_handler` runs.
+    highlight_color: Option<Color>,
 }
 
 impl Component for DiskComponent {
+    /// Reads [`crate::config::AppConfig::move_highlight_color`], used for
+    /// this panel's border while it's picked up in move mode.
+    fn register_config_handler(&mut self, config: Config) -> Result<()> {
+        self.highlight_color = Some(config.config.move_highlight_color);
+        Ok(())
+    }
+
     /// On [`Action::Update`], (re-)initializes the disk list if needed and
     /// refreshes it (dropping any disk no longer mounted); logs and leaves
-    /// the last-known list in place if initialization fails. Other actions
-    /// are no-ops.
+    /// the last-known list in place if initialization fails. Tracks
+    /// whether this panel is the one currently picked up in move mode.
+    /// Other actions are no-ops.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
-        if let Action::Update(_) = action {
-            match &mut self.disks {
+        match action {
+            Action::Update(_) => match &mut self.disks {
                 Some(disks) => disks.refresh(true),
                 None => match Disks::new() {
                     Ok(mut disks) => {
@@ -86,7 +103,10 @@ impl Component for DiskComponent {
                     }
                     Err(err) => error!("Failed to initialize the disk list: {err:?}"),
                 },
-            }
+            },
+            Action::PickComponent(number) => self.is_picked = number == NUMBER,
+            Action::ExitMoveMode => self.is_picked = false,
+            _ => {}
         }
         Ok(None)
     }
@@ -94,9 +114,9 @@ impl Component for DiskComponent {
     /// Draws a bordered "disks" block with one bar line per disk, sorted by mount point.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let block = Block::default()
-            .title_top(numbered_title(3, "disks").alignment(Alignment::Left))
+            .title_top(numbered_title(NUMBER, "disks").alignment(Alignment::Left))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::White))
+            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -178,5 +198,71 @@ mod tests {
             text.starts_with("/very/long/mo"),
             "mount point should be truncated to 14 chars, got: {text:?}"
         );
+    }
+
+    #[test]
+    fn picking_component_3_picks_up_this_disk_panel() {
+        let mut component = DiskComponent::default();
+
+        component.update(Action::PickComponent(3)).unwrap();
+
+        assert!(component.is_picked);
+    }
+
+    #[test]
+    fn picking_a_different_number_does_not_pick_up_this_disk_panel() {
+        let mut component = DiskComponent::default();
+
+        component.update(Action::PickComponent(4)).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn exiting_move_mode_drops_this_disk_panel() {
+        let mut component = DiskComponent::default();
+        component.update(Action::PickComponent(3)).unwrap();
+
+        component.update(Action::ExitMoveMode).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn register_config_handler_stores_the_move_highlight_color() {
+        use crate::config::{AppConfig, Config};
+        let mut component = DiskComponent::default();
+
+        component
+            .register_config_handler(Config {
+                config: AppConfig {
+                    move_highlight_color: Color::Red,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert_eq!(component.highlight_color, Some(Color::Red));
+    }
+
+    #[test]
+    fn draw_borders_in_the_highlight_color_when_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = DiskComponent {
+            is_picked: true,
+            highlight_color: Some(Color::Red),
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(20, 3)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Red);
     }
 }

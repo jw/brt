@@ -4,6 +4,8 @@ update_ms = 1000
 # Top-to-bottom stacking order of the 4 movable rows: 1=cpu, 2=mem,
 # 3=disk, 4=processes. Must name each exactly once.
 component_order = [1, 2, 3, 4]
+# Border color for the row currently picked up in move mode.
+move_highlight_color = "yellow"
 
 [keybindings.home]
 "<q>" = "Quit"

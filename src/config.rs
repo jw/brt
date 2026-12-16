@@ -40,6 +40,12 @@ pub struct AppConfig {
         deserialize_with = "deserialize_component_order"
     )]
     pub component_order: Vec<u8>,
+    /// Border color for the row currently picked up in move mode.
+    #[serde(
+        default = "default_move_highlight_color",
+        deserialize_with = "deserialize_move_highlight_color"
+    )]
+    pub move_highlight_color: Color,
 }
 
 // Deriving `Default` would give `component_order` an empty `Vec` (via
@@ -52,12 +58,32 @@ impl Default for AppConfig {
             debug: false,
             update_ms: 0,
             component_order: default_component_order(),
+            move_highlight_color: default_move_highlight_color(),
         }
     }
 }
 
 fn default_component_order() -> Vec<u8> {
     vec![1, 2, 3, 4]
+}
+
+fn default_move_highlight_color() -> Color {
+    // Goes through `parse_color` (rather than `Color::Yellow` directly) so
+    // this matches exactly what the built-in `config.toml`'s own
+    // `move_highlight_color = "yellow"` resolves to (`Color::Indexed(3)`,
+    // this codebase's ANSI-palette convention for named colors) — the two
+    // defaults would otherwise silently disagree.
+    parse_color("yellow").expect("\"yellow\" is a color parse_color recognizes")
+}
+
+/// Rejects anything `parse_color` doesn't recognize (see its own list of
+/// accepted names: `"yellow"`, `"red"`, `"color123"`, `"rgb123"`, ...).
+fn deserialize_move_highlight_color<'de, D>(deserializer: D) -> Result<Color, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = String::deserialize(deserializer)?;
+    parse_color(&raw).ok_or_else(|| serde::de::Error::custom(format!("unrecognized color {raw:?}")))
 }
 
 /// Writes `order` as `brt.toml`'s `component_order` under `config_dir`,
@@ -695,6 +721,25 @@ mod tests {
     #[test]
     fn component_order_rejects_a_number_outside_1_to_4() {
         let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 3, 5]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn move_highlight_color_defaults_to_yellow_when_no_config_file_is_present() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(c.config.move_highlight_color, Color::Indexed(3));
+    }
+
+    #[test]
+    fn move_highlight_color_accepts_a_recognized_color_name() {
+        let c: Config = toml::from_str("move_highlight_color = \"red\"").unwrap();
+        assert_eq!(c.config.move_highlight_color, Color::Indexed(1));
+    }
+
+    #[test]
+    fn move_highlight_color_rejects_an_unrecognized_color() {
+        let result: Result<Config, _> = toml::from_str("move_highlight_color = \"zzz\"");
         assert!(result.is_err());
     }
 

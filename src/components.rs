@@ -23,6 +23,18 @@ pub mod processes;
 /// Digits as Unicode superscript characters, index == digit (`SUPERSCRIPT_DIGITS[1] == '¹'`).
 const SUPERSCRIPT_DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
+/// A bordered component's border color: its configured move-mode
+/// highlight (falling back to yellow if unconfigured, e.g. a component
+/// never registered with `Config`) when it's the row currently picked up
+/// in move mode, white otherwise.
+pub fn border_color(is_picked: bool, highlight_color: Option<Color>) -> Color {
+    if is_picked {
+        highlight_color.unwrap_or(Color::Yellow)
+    } else {
+        Color::White
+    }
+}
+
 /// Builds a bordered component's left-aligned title: a red superscript
 /// number — btop-style, naming the key that toggles this box — followed by
 /// the component's own name. `number` must be a single digit (0-9).
@@ -182,6 +194,21 @@ mod tests {
         assert_eq!(title.spans[0].style, Style::default().fg(Color::Red));
         assert_eq!(title.spans[1].content, "mem");
         assert_eq!(title.spans[1].style, Style::default());
+    }
+
+    #[test]
+    fn border_color_is_white_when_not_picked() {
+        assert_eq!(border_color(false, Some(Color::Red)), Color::White);
+    }
+
+    #[test]
+    fn border_color_is_the_configured_highlight_when_picked() {
+        assert_eq!(border_color(true, Some(Color::Red)), Color::Red);
+    }
+
+    #[test]
+    fn border_color_falls_back_to_yellow_when_picked_but_unconfigured() {
+        assert_eq!(border_color(true, None), Color::Yellow);
     }
 
     /// Implements only `draw` (the trait's one method with no default),

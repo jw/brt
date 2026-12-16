@@ -6,8 +6,9 @@
 
 use super::battery::BatteryComponent;
 use super::graph::block_bar;
-use super::{numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize};
 use crate::action::Action;
+use crate::config::Config;
 use chrono::{DateTime, Local};
 use color_eyre::Result;
 use procfs::{CpuInfo, CpuTime, Current, CurrentSI, KernelStats, LoadAverage};
@@ -155,7 +156,15 @@ pub struct CpuComponent<'a> {
     time: DateTime<Local>,
     /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
     update_interval_ms: u64,
+    /// Whether this is the row currently picked up in move mode.
+    is_picked: bool,
+    /// Border color to use while picked; `None` until `register_config_handler` runs.
+    highlight_color: Option<Color>,
 }
+
+/// This panel's number, matching its title's superscript digit ("¹cpu")
+/// and the key that toggles/picks it up.
+const NUMBER: u8 = 1;
 
 /// Shortens a `/proc/cpuinfo` model name to its SKU, e.g.
 /// "12th Gen Intel(R) Core(TM) i9-14900HX" -> "i9-14900HX".
@@ -267,6 +276,13 @@ fn energy_delta_uj(previous: u64, current: u64, max_range: u64) -> u64 {
 }
 
 impl Component for CpuComponent<'_> {
+    /// Reads [`crate::config::AppConfig::move_highlight_color`], used for
+    /// this panel's border while it's picked up in move mode.
+    fn register_config_handler(&mut self, config: Config) -> Result<()> {
+        self.highlight_color = Some(config.config.move_highlight_color);
+        Ok(())
+    }
+
     /// On [`Action::Update`]: forwards to the nested battery, lazily reads
     /// the model name and probes sensor paths (once), then refreshes
     /// temperature, power, system-wide and per-core CPU% and the load
@@ -354,6 +370,8 @@ impl Component for CpuComponent<'_> {
             Action::UpdateIntervalChanged(ms) => {
                 self.update_interval_ms = ms;
             }
+            Action::PickComponent(number) => self.is_picked = number == NUMBER,
+            Action::ExitMoveMode => self.is_picked = false,
             _ => {}
         }
         Ok(None)
@@ -367,11 +385,11 @@ impl Component for CpuComponent<'_> {
         let right_line = right_title(&self.battery.line, self.update_interval_ms);
 
         let block = Block::default()
-            .title_top(numbered_title(1, "cpu").alignment(Alignment::Left))
+            .title_top(numbered_title(NUMBER, "cpu").alignment(Alignment::Left))
             .title_top(Line::from(time_text).alignment(Alignment::Center))
             .title_top(right_line.alignment(Alignment::Right))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::White))
+            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -564,5 +582,71 @@ mod tests {
 
         // 1 summary + 1 core row + 1 load avg + 2 borders.
         assert_eq!(size.min, 5);
+    }
+
+    #[test]
+    fn picking_component_1_picks_up_this_cpu_panel() {
+        let mut component = CpuComponent::default();
+
+        component.update(Action::PickComponent(1)).unwrap();
+
+        assert!(component.is_picked);
+    }
+
+    #[test]
+    fn picking_a_different_number_does_not_pick_up_this_cpu_panel() {
+        let mut component = CpuComponent::default();
+
+        component.update(Action::PickComponent(2)).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn exiting_move_mode_drops_this_cpu_panel() {
+        let mut component = CpuComponent::default();
+        component.update(Action::PickComponent(1)).unwrap();
+
+        component.update(Action::ExitMoveMode).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn register_config_handler_stores_the_move_highlight_color() {
+        use crate::config::{AppConfig, Config};
+        let mut component = CpuComponent::default();
+
+        component
+            .register_config_handler(Config {
+                config: AppConfig {
+                    move_highlight_color: Color::Red,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert_eq!(component.highlight_color, Some(Color::Red));
+    }
+
+    #[test]
+    fn draw_borders_in_the_highlight_color_when_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = CpuComponent {
+            is_picked: true,
+            highlight_color: Some(Color::Red),
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Red);
     }
 }

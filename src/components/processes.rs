@@ -3,8 +3,9 @@
 //! on a background thread so a slow scan never blocks the UI.
 
 use super::graph::braille_graph;
-use super::{numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize};
 use crate::action::Action;
+use crate::config::Config;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use procfs::process::{all_processes, Process};
@@ -164,7 +165,15 @@ pub struct ProcessesComponent {
     /// Flips the CPU%-descending default sort to ascending; toggled by
     /// [`Action::ToggleProcessSortOrder`].
     sort_reversed: bool,
+    /// Whether this is the row currently picked up in move mode.
+    is_picked: bool,
+    /// Border color to use while picked; `None` until `register_config_handler` runs.
+    highlight_color: Option<Color>,
 }
+
+/// This panel's number, matching its title's superscript digit ("⁴proc")
+/// and the key that toggles/picks it up.
+const NUMBER: u8 = 4;
 
 impl ProcessesComponent {
     /// Moves the selected row by `steps`, wrapping around at either end of the list.
@@ -299,6 +308,13 @@ fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: 
 }
 
 impl Component for ProcessesComponent {
+    /// Reads [`crate::config::AppConfig::move_highlight_color`], used for
+    /// this panel's border while it's picked up in move mode.
+    fn register_config_handler(&mut self, config: Config) -> Result<()> {
+        self.highlight_color = Some(config.config.move_highlight_color);
+        Ok(())
+    }
+
     /// Spawns the background scan thread and wires up its channel and shared scan interval.
     fn init(&mut self, _area: Size) -> Result<()> {
         info!("ProcessesComponent::init start");
@@ -335,6 +351,8 @@ impl Component for ProcessesComponent {
                 }
             }
             Action::ToggleProcessSortOrder => self.sort_reversed = !self.sort_reversed,
+            Action::PickComponent(number) => self.is_picked = number == NUMBER,
+            Action::ExitMoveMode => self.is_picked = false,
             Action::Update(since) => {
                 if let Some(rx) = self.rx.as_mut() {
                     let mut latest: Option<Vec<BrtProcess>> = None;
@@ -446,10 +464,10 @@ impl Component for ProcessesComponent {
         let process = format!("{}/{}", self.state.selected().unwrap_or(0) + 1, processes);
 
         let block = Block::default()
-            .title_top(numbered_title(4, "proc").alignment(Alignment::Left))
+            .title_top(numbered_title(NUMBER, "proc").alignment(Alignment::Left))
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::White))
+            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
             .border_type(BorderType::Rounded);
 
         let widths = [
@@ -507,6 +525,72 @@ mod tests {
             state,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn picking_component_4_picks_up_this_processes_panel() {
+        let mut component = ProcessesComponent::default();
+
+        component.update(Action::PickComponent(4)).unwrap();
+
+        assert!(component.is_picked);
+    }
+
+    #[test]
+    fn picking_a_different_number_does_not_pick_up_this_processes_panel() {
+        let mut component = ProcessesComponent::default();
+
+        component.update(Action::PickComponent(1)).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn exiting_move_mode_drops_this_processes_panel() {
+        let mut component = ProcessesComponent::default();
+        component.update(Action::PickComponent(4)).unwrap();
+
+        component.update(Action::ExitMoveMode).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn register_config_handler_stores_the_move_highlight_color() {
+        use crate::config::{AppConfig, Config};
+        let mut component = ProcessesComponent::default();
+
+        component
+            .register_config_handler(Config {
+                config: AppConfig {
+                    move_highlight_color: Color::Red,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert_eq!(component.highlight_color, Some(Color::Red));
+    }
+
+    #[test]
+    fn draw_borders_in_the_highlight_color_when_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent {
+            is_picked: true,
+            highlight_color: Some(Color::Red),
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Red);
     }
 
     #[test]
