@@ -1,6 +1,9 @@
 # How often the data panels refresh, in milliseconds. `--update-rate`
 # (refreshes per second) overrides this when given.
 update_ms = 1000
+# Top-to-bottom stacking order of the 4 movable rows: 1=cpu, 2=mem,
+# 3=disk, 4=processes. Must name each exactly once.
+component_order = [1, 2, 3, 4]
 
 [keybindings.home]
 "<q>" = "Quit"
@@ -19,3 +22,14 @@ update_ms = 1000
 "<r>" = "ToggleProcessSortOrder"
 "<->" = "DecreaseUpdateInterval"
 "<+>" = "IncreaseUpdateInterval"
+"<m>" = "EnterMoveMode"
+
+[keybindings.move]
+"<1>" = { PickComponent = 1 }
+"<2>" = { PickComponent = 2 }
+"<3>" = { PickComponent = 3 }
+"<4>" = { PickComponent = 4 }
+"<up>" = "MoveComponentUp"
+"<down>" = "MoveComponentDown"
+"<m>" = "ExitMoveMode"
+"<esc>" = "ExitMoveMode"

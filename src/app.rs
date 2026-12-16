@@ -47,6 +47,13 @@ pub struct App {
     /// Numbers (from each component's title, e.g. `2` for "²mem") currently
     /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
     hidden_components: HashSet<u8>,
+    /// Top-to-bottom stacking order of the 4 movable rows; starts from
+    /// [`crate::config::AppConfig::component_order`], changed by
+    /// [`Action::MoveComponentUp`]/[`Action::MoveComponentDown`] while
+    /// [`Mode::Move`] is active.
+    component_order: Vec<u8>,
+    /// The row number currently picked up in [`Mode::Move`], if any.
+    moving: Option<u8>,
     should_quit: bool,
     should_suspend: bool,
     mode: Mode,
@@ -60,6 +67,8 @@ pub struct App {
 pub enum Mode {
     #[default]
     Home,
+    /// Reordering the numbered rows with their number keys and `↑`/`↓`.
+    Move,
 }
 
 impl App {
@@ -77,6 +86,8 @@ impl App {
             debug: DebugPanel::default(),
             footer: Footer::default(),
             hidden_components: HashSet::new(),
+            component_order: config.config.component_order.clone(),
+            moving: None,
             should_quit: false,
             should_suspend: false,
             config,
@@ -197,6 +208,25 @@ impl App {
                         self.hidden_components.insert(number);
                     }
                 }
+                Action::EnterMoveMode => {
+                    self.mode = Mode::Move;
+                    self.moving = None;
+                }
+                Action::ExitMoveMode => {
+                    self.mode = Mode::Home;
+                    self.moving = None;
+                }
+                Action::PickComponent(number) => self.moving = Some(number),
+                Action::MoveComponentUp => {
+                    if let Some(number) = self.moving {
+                        shift_component(&mut self.component_order, number, -1);
+                    }
+                }
+                Action::MoveComponentDown => {
+                    if let Some(number) = self.moving {
+                        shift_component(&mut self.component_order, number, 1);
+                    }
+                }
                 Action::IncreaseUpdateInterval | Action::DecreaseUpdateInterval => {
                     let delta = if action == Action::IncreaseUpdateInterval {
                         UPDATE_INTERVAL_STEP_MS
@@ -241,29 +271,43 @@ impl App {
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            let [cpu_area, mem_area, disk_area, processes_area, debug_area, footer_area] =
-                layout_rows(
-                    frame.area(),
-                    [
-                        effective_row_size(&self.hidden_components, 1, self.cpu.row_size()),
-                        effective_row_size(&self.hidden_components, 2, self.mem.row_size()),
-                        effective_row_size(&self.hidden_components, 3, self.disk.row_size()),
-                        effective_row_size(&self.hidden_components, 4, self.processes.row_size()),
-                        self.debug.row_size(),
-                        self.footer.row_size(),
-                    ],
-                );
-            for (number, component, area) in [
-                (1, &mut self.cpu as &mut dyn Component, cpu_area),
-                (2, &mut self.mem as &mut dyn Component, mem_area),
-                (3, &mut self.disk as &mut dyn Component, disk_area),
-                (4, &mut self.processes as &mut dyn Component, processes_area),
-                (5, &mut self.debug as &mut dyn Component, debug_area),
-                (0, &mut self.footer as &mut dyn Component, footer_area),
-            ] {
+            // The 4 movable rows in `component_order`'s sequence, then
+            // debug(5) and footer(0), which are never reordered.
+            let order: [u8; 6] = [
+                self.component_order[0],
+                self.component_order[1],
+                self.component_order[2],
+                self.component_order[3],
+                5,
+                0,
+            ];
+            let sizes: [RowSize; 6] = order.map(|number| {
+                let natural = match number {
+                    1 => self.cpu.row_size(),
+                    2 => self.mem.row_size(),
+                    3 => self.disk.row_size(),
+                    4 => self.processes.row_size(),
+                    5 => self.debug.row_size(),
+                    0 => self.footer.row_size(),
+                    _ => unreachable!("component_order only ever holds 1..=4"),
+                };
+                effective_row_size(&self.hidden_components, number, natural)
+            });
+            let areas = layout_rows(frame.area(), sizes);
+            for (slot, area) in areas.into_iter().enumerate() {
+                let number = order[slot];
                 if self.hidden_components.contains(&number) {
                     continue;
                 }
+                let component: &mut dyn Component = match number {
+                    1 => &mut self.cpu,
+                    2 => &mut self.mem,
+                    3 => &mut self.disk,
+                    4 => &mut self.processes,
+                    5 => &mut self.debug,
+                    0 => &mut self.footer,
+                    _ => unreachable!(),
+                };
                 if let Err(err) = component.draw(frame, area) {
                     let _ = action_tx.send(Action::Error(format!("Failed to draw: {err:?}")));
                 }
@@ -286,6 +330,18 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
     } else {
         natural
     }
+}
+
+/// Swaps `number`'s position in `order` with its neighbor `delta` slots
+/// away (+1 down, -1 up), wrapping past either end like a loop instead of
+/// stopping there.
+fn shift_component(order: &mut [u8], number: u8, delta: i32) {
+    let Some(index) = order.iter().position(|&n| n == number) else {
+        return;
+    };
+    let len = order.len() as i32;
+    let new_index = (index as i32 + delta).rem_euclid(len) as usize;
+    order.swap(index, new_index);
 }
 
 /// Resolves each row's `RowSize` into a `Rect`, splitting `area` top to
@@ -537,6 +593,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_actions_enter_move_mode_switches_to_move_mode() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterMoveMode).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Move);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_exit_move_mode_switches_back_to_home_and_drops_the_pick() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterMoveMode).unwrap();
+        app.action_tx.send(Action::PickComponent(2)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert_eq!(app.moving, Some(2));
+
+        app.action_tx.send(Action::ExitMoveMode).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Home);
+        assert_eq!(app.moving, None);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_pick_component_remembers_which_number_is_picked() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::PickComponent(3)).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.moving, Some(3));
+    }
+
+    #[tokio::test]
+    async fn handle_actions_move_component_up_is_a_no_op_when_nothing_is_picked() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        let before = app.component_order.clone();
+        app.action_tx.send(Action::MoveComponentUp).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.component_order, before);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_move_component_up_and_down_shift_the_picked_component() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        assert_eq!(app.component_order, vec![1, 2, 3, 4]);
+        app.action_tx.send(Action::PickComponent(2)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        app.action_tx.send(Action::MoveComponentUp).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert_eq!(app.component_order, vec![2, 1, 3, 4]);
+
+        app.action_tx.send(Action::MoveComponentDown).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert_eq!(app.component_order, vec![1, 2, 3, 4]);
+    }
+
+    #[tokio::test]
     async fn handle_actions_increase_update_interval_steps_up_the_interval() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
@@ -609,6 +732,51 @@ mod tests {
         let size = effective_row_size(&hidden, 2, natural);
 
         assert_eq!(size, natural);
+    }
+
+    #[test]
+    fn shift_component_swaps_with_its_neighbor_below() {
+        let mut order = [1, 2, 3, 4];
+
+        shift_component(&mut order, 2, 1);
+
+        assert_eq!(order, [1, 3, 2, 4]);
+    }
+
+    #[test]
+    fn shift_component_swaps_with_its_neighbor_above() {
+        let mut order = [1, 2, 3, 4];
+
+        shift_component(&mut order, 3, -1);
+
+        assert_eq!(order, [1, 3, 2, 4]);
+    }
+
+    #[test]
+    fn shift_component_moving_the_top_element_up_wraps_it_to_the_bottom() {
+        let mut order = [1, 2, 3, 4];
+
+        shift_component(&mut order, 1, -1);
+
+        assert_eq!(order, [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn shift_component_moving_the_bottom_element_down_wraps_it_to_the_top() {
+        let mut order = [1, 2, 3, 4];
+
+        shift_component(&mut order, 4, 1);
+
+        assert_eq!(order, [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn shift_component_does_nothing_when_the_number_is_not_present() {
+        let mut order = [1, 2, 3, 4];
+
+        shift_component(&mut order, 9, 1);
+
+        assert_eq!(order, [1, 2, 3, 4]);
     }
 
     #[test]

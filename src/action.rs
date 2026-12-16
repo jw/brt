@@ -41,6 +41,17 @@ pub enum Action {
     /// Show or hide the numbered component (its title's superscript digit,
     /// e.g. `2` for "²mem") this action names.
     ToggleComponent(u8),
+    /// Switch to [`crate::app::Mode::Move`], to reorder the numbered rows.
+    EnterMoveMode,
+    /// Switch back to [`crate::app::Mode::Home`], dropping whatever was picked.
+    ExitMoveMode,
+    /// While in move mode, picks up the numbered row this action names, so
+    /// `MoveComponentUp`/`MoveComponentDown` know which one to shift.
+    PickComponent(u8),
+    /// Shifts the picked-up row one slot up, wrapping past the top to the bottom.
+    MoveComponentUp,
+    /// Shifts the picked-up row one slot down, wrapping past the bottom to the top.
+    MoveComponentDown,
     /// Reverses the process list's sort order (ascending instead of descending).
     ToggleProcessSortOrder,
     /// Make the data-refresh clock tick less often.

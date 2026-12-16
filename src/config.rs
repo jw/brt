@@ -24,7 +24,7 @@ const CONFIG: &str = include_str!("../.config/config.toml");
 
 /// The top-level keys of `brt.toml`/`config.toml` (flattened into
 /// [`Config`]): settings, as opposed to keybindings/styles.
-#[derive(Clone, Debug, Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
     pub debug: bool,
@@ -32,6 +32,49 @@ pub struct AppConfig {
     /// `config.toml` provides the default, and [`Config::new`] rejects `0`.
     #[serde(default)]
     pub update_ms: u64,
+    /// Top-to-bottom stacking order of the 4 movable rows (1=cpu, 2=mem,
+    /// 3=disk, 4=processes); must name each exactly once. Changed at
+    /// runtime by move mode (see `App`); this is just its starting point.
+    #[serde(
+        default = "default_component_order",
+        deserialize_with = "deserialize_component_order"
+    )]
+    pub component_order: Vec<u8>,
+}
+
+// Deriving `Default` would give `component_order` an empty `Vec` (via
+// `Vec::default()`), breaking anything indexing into it on a bare
+// `AppConfig::default()`/`Config::default()` (as many tests do) rather
+// than going through `Config::new()`'s TOML-driven default.
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            debug: false,
+            update_ms: 0,
+            component_order: default_component_order(),
+        }
+    }
+}
+
+fn default_component_order() -> Vec<u8> {
+    vec![1, 2, 3, 4]
+}
+
+/// Rejects anything that isn't a permutation of `[1, 2, 3, 4]` — `App`
+/// indexes into this positionally and assumes exactly those 4 numbers.
+fn deserialize_component_order<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let order = Vec::<u8>::deserialize(deserializer)?;
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    if sorted != [1, 2, 3, 4] {
+        return Err(serde::de::Error::custom(format!(
+            "component_order must contain exactly 1, 2, 3 and 4, each once, got {order:?}"
+        )));
+    }
+    Ok(order)
 }
 
 /// The app's fully-resolved configuration; build with [`Config::new`].
@@ -513,6 +556,72 @@ mod tests {
                 .unwrap(),
             &Action::ToggleComponent(2)
         );
+    }
+
+    #[test]
+    fn the_built_in_config_binds_the_m_key_to_entering_move_mode() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(
+            c.keybindings
+                .get(&Mode::Home)
+                .unwrap()
+                .get(&parse_key_sequence("<m>").unwrap_or_default())
+                .unwrap(),
+            &Action::EnterMoveMode
+        );
+    }
+
+    #[test]
+    fn the_built_in_config_binds_move_mode_keys() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        let move_keys = c.keybindings.get(&Mode::Move).unwrap();
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<1>").unwrap_or_default()),
+            Some(&Action::PickComponent(1))
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<up>").unwrap_or_default()),
+            Some(&Action::MoveComponentUp)
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<down>").unwrap_or_default()),
+            Some(&Action::MoveComponentDown)
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<m>").unwrap_or_default()),
+            Some(&Action::ExitMoveMode)
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<esc>").unwrap_or_default()),
+            Some(&Action::ExitMoveMode)
+        );
+    }
+
+    #[test]
+    fn component_order_defaults_to_1_2_3_4_when_no_config_file_is_present() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(c.config.component_order, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn component_order_accepts_a_permutation_of_1_2_3_4() {
+        let c: Config = toml::from_str("component_order = [2, 1, 4, 3]").unwrap();
+        assert_eq!(c.config.component_order, vec![2, 1, 4, 3]);
+    }
+
+    #[test]
+    fn component_order_rejects_a_duplicate_number() {
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 1, 3, 4]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn component_order_rejects_a_number_outside_1_to_4() {
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 3, 5]");
+        assert!(result.is_err());
     }
 
     #[test]
