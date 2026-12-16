@@ -336,16 +336,19 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
     }
 }
 
-/// Swaps `number`'s position in `order` with its neighbor `delta` slots
-/// away (+1 down, -1 up), wrapping past either end like a loop instead of
-/// stopping there.
-fn shift_component(order: &mut [u8], number: u8, delta: i32) {
+/// Moves `number` to the slot `delta` away (+1 down, -1 up) from its
+/// current position, wrapping past either end like a loop: moving the top
+/// row up sends it to the bottom (shifting every other row up one slot to
+/// close the gap), not swapping it with whatever happens to be at the
+/// bottom.
+fn shift_component(order: &mut Vec<u8>, number: u8, delta: i32) {
     let Some(index) = order.iter().position(|&n| n == number) else {
         return;
     };
     let len = order.len() as i32;
     let new_index = (index as i32 + delta).rem_euclid(len) as usize;
-    order.swap(index, new_index);
+    let item = order.remove(index);
+    order.insert(new_index, item);
 }
 
 /// Resolves each row's `RowSize` into a `Rect`, splitting `area` top to
@@ -760,7 +763,7 @@ mod tests {
 
     #[test]
     fn shift_component_swaps_with_its_neighbor_below() {
-        let mut order = [1, 2, 3, 4];
+        let mut order = vec![1, 2, 3, 4];
 
         shift_component(&mut order, 2, 1);
 
@@ -769,7 +772,7 @@ mod tests {
 
     #[test]
     fn shift_component_swaps_with_its_neighbor_above() {
-        let mut order = [1, 2, 3, 4];
+        let mut order = vec![1, 2, 3, 4];
 
         shift_component(&mut order, 3, -1);
 
@@ -778,25 +781,25 @@ mod tests {
 
     #[test]
     fn shift_component_moving_the_top_element_up_wraps_it_to_the_bottom() {
-        let mut order = [1, 2, 3, 4];
+        let mut order = vec![1, 2, 3, 4];
 
         shift_component(&mut order, 1, -1);
 
-        assert_eq!(order, [4, 2, 3, 1]);
+        assert_eq!(order, [2, 3, 4, 1]);
     }
 
     #[test]
     fn shift_component_moving_the_bottom_element_down_wraps_it_to_the_top() {
-        let mut order = [1, 2, 3, 4];
+        let mut order = vec![1, 2, 3, 4];
 
         shift_component(&mut order, 4, 1);
 
-        assert_eq!(order, [4, 2, 3, 1]);
+        assert_eq!(order, [4, 1, 2, 3]);
     }
 
     #[test]
     fn shift_component_does_nothing_when_the_number_is_not_present() {
-        let mut order = [1, 2, 3, 4];
+        let mut order = vec![1, 2, 3, 4];
 
         shift_component(&mut order, 9, 1);
 
