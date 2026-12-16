@@ -2,6 +2,7 @@ use color_eyre::Result;
 use crossterm::event::KeyEvent;
 use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
@@ -43,6 +44,9 @@ pub struct App {
     processes: ProcessesComponent,
     debug: DebugPanel,
     footer: Footer<'static>,
+    /// Numbers (from each component's title, e.g. `2` for "²mem") currently
+    /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
+    hidden_components: HashSet<u8>,
     should_quit: bool,
     should_suspend: bool,
     mode: Mode,
@@ -72,6 +76,7 @@ impl App {
             processes: ProcessesComponent::default(),
             debug: DebugPanel::default(),
             footer: Footer::default(),
+            hidden_components: HashSet::new(),
             should_quit: false,
             should_suspend: false,
             config,
@@ -187,6 +192,11 @@ impl App {
                 Action::ClearScreen => tui.terminal.clear()?,
                 Action::Resize(w, h) => self.handle_resize(tui, w, h)?,
                 Action::Render => self.render(tui)?,
+                Action::ToggleComponent(number) => {
+                    if !self.hidden_components.remove(&number) {
+                        self.hidden_components.insert(number);
+                    }
+                }
                 Action::IncreaseUpdateInterval | Action::DecreaseUpdateInterval => {
                     let delta = if action == Action::IncreaseUpdateInterval {
                         UPDATE_INTERVAL_STEP_MS
@@ -235,28 +245,46 @@ impl App {
                 layout_rows(
                     frame.area(),
                     [
-                        self.cpu.row_size(),
-                        self.mem.row_size(),
-                        self.disk.row_size(),
-                        self.processes.row_size(),
+                        effective_row_size(&self.hidden_components, 1, self.cpu.row_size()),
+                        effective_row_size(&self.hidden_components, 2, self.mem.row_size()),
+                        effective_row_size(&self.hidden_components, 3, self.disk.row_size()),
+                        effective_row_size(&self.hidden_components, 4, self.processes.row_size()),
                         self.debug.row_size(),
                         self.footer.row_size(),
                     ],
                 );
-            for (component, area) in [
-                (&mut self.cpu as &mut dyn Component, cpu_area),
-                (&mut self.mem as &mut dyn Component, mem_area),
-                (&mut self.disk as &mut dyn Component, disk_area),
-                (&mut self.processes as &mut dyn Component, processes_area),
-                (&mut self.debug as &mut dyn Component, debug_area),
-                (&mut self.footer as &mut dyn Component, footer_area),
+            for (number, component, area) in [
+                (1, &mut self.cpu as &mut dyn Component, cpu_area),
+                (2, &mut self.mem as &mut dyn Component, mem_area),
+                (3, &mut self.disk as &mut dyn Component, disk_area),
+                (4, &mut self.processes as &mut dyn Component, processes_area),
+                (5, &mut self.debug as &mut dyn Component, debug_area),
+                (0, &mut self.footer as &mut dyn Component, footer_area),
             ] {
+                if self.hidden_components.contains(&number) {
+                    continue;
+                }
                 if let Err(err) = component.draw(frame, area) {
                     let _ = action_tx.send(Action::Error(format!("Failed to draw: {err:?}")));
                 }
             }
         })?;
         Ok(())
+    }
+}
+
+/// Overrides a numbered component's own `RowSize` to collapse to zero when
+/// its number is in `hidden` (toggled via [`Action::ToggleComponent`]), the
+/// same way `DebugPanel` collapses itself when not `visible`.
+fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> RowSize {
+    if hidden.contains(&number) {
+        RowSize {
+            min: 0,
+            max: Some(0),
+            percent: 0,
+        }
+    } else {
+        natural
     }
 }
 
@@ -473,6 +501,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_actions_toggle_component_hides_it_on_the_first_press() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::ToggleComponent(2)).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert!(app.hidden_components.contains(&2));
+    }
+
+    #[tokio::test]
+    async fn handle_actions_toggle_component_shows_it_again_on_the_second_press() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::ToggleComponent(2)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert!(app.hidden_components.contains(&2));
+
+        app.action_tx.send(Action::ToggleComponent(2)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        assert!(!app.hidden_components.contains(&2));
+    }
+
+    #[tokio::test]
+    async fn handle_actions_toggle_component_does_not_affect_a_different_number() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::ToggleComponent(2)).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert!(!app.hidden_components.contains(&1));
+    }
+
+    #[tokio::test]
     async fn handle_actions_increase_update_interval_steps_up_the_interval() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
@@ -511,6 +575,41 @@ mod tests {
     // intercepts the `print!`/`println!` macros), so exercising them here
     // would spew escape codes into every `cargo test` run instead of
     // staying silent on success.
+
+    #[test]
+    fn effective_row_size_collapses_a_hidden_numbers_row_to_zero() {
+        let hidden = HashSet::from([2]);
+        let natural = RowSize {
+            min: 4,
+            max: Some(6),
+            percent: 0,
+        };
+
+        let size = effective_row_size(&hidden, 2, natural);
+
+        assert_eq!(
+            size,
+            RowSize {
+                min: 0,
+                max: Some(0),
+                percent: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn effective_row_size_leaves_a_visible_numbers_row_untouched() {
+        let hidden = HashSet::from([1]);
+        let natural = RowSize {
+            min: 4,
+            max: Some(6),
+            percent: 0,
+        };
+
+        let size = effective_row_size(&hidden, 2, natural);
+
+        assert_eq!(size, natural);
+    }
 
     #[test]
     fn adjust_update_interval_ms_steps_up_and_down() {

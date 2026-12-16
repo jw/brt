@@ -502,6 +502,20 @@ mod tests {
     }
 
     #[test]
+    fn the_built_in_config_binds_the_2_key_to_toggling_component_2() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(
+            c.keybindings
+                .get(&Mode::Home)
+                .unwrap()
+                .get(&parse_key_sequence("<2>").unwrap_or_default())
+                .unwrap(),
+            &Action::ToggleComponent(2)
+        );
+    }
+
+    #[test]
     fn debug_defaults_to_false_when_no_config_file_is_present() {
         use_isolated_config_dir();
         let c = Config::new().unwrap();

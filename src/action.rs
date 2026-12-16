@@ -38,6 +38,9 @@ pub enum Action {
     Error(String),
     /// Show or hide the debug panel.
     ToggleDebug,
+    /// Show or hide the numbered component (its title's superscript digit,
+    /// e.g. `2` for "²mem") this action names.
+    ToggleComponent(u8),
     /// Reverses the process list's sort order (ascending instead of descending).
     ToggleProcessSortOrder,
     /// Make the data-refresh clock tick less often.

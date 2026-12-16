@@ -12,6 +12,10 @@ update_ms = 1000
 "<PageUp>" = "PageUp"
 "<PageDown>" = "PageDown"
 "<d>" = "ToggleDebug"
+"<1>" = { ToggleComponent = 1 }
+"<2>" = { ToggleComponent = 2 }
+"<3>" = { ToggleComponent = 3 }
+"<4>" = { ToggleComponent = 4 }
 "<r>" = "ToggleProcessSortOrder"
 "<->" = "DecreaseUpdateInterval"
 "<+>" = "IncreaseUpdateInterval"
