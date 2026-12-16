@@ -45,8 +45,29 @@ is an interval in *milliseconds*: `--update-rate 2` is the same as
 | `+` | Refresh less often (interval +100 ms) |
 | `-` | Refresh more often (interval −100 ms, down to 100 ms) |
 | `d` | Show or hide the debug panel (only when `debug = true`, see below) |
+| `1` `2` `3` `4` | Show or hide that numbered row (cpu/mem/disk/proc) |
+| `m` | Enter move mode, to reorder the numbered rows |
 
-The current refresh interval is shown in the CPU panel.
+The current refresh interval is shown in the CPU panel. The cpu, mem, disk
+and proc panels each show their number as a small superscript digit in
+their title, e.g. `²mem`.
+
+## Move mode
+
+The four numbered rows — cpu(`1`), mem(`2`), disk(`3`), proc(`4`) — can be
+reordered top to bottom. Press `m` to enter move mode:
+
+| Key | Action |
+|---|---|
+| `1` `2` `3` `4` | Pick up that row |
+| `Up` / `Down` | Shift the picked-up row one slot, wrapping past the top/bottom instead of stopping there |
+| `m`, `Esc` | Drop the row and return to normal use |
+
+The footer shows a hint while move mode is active. The debug panel and the
+footer itself always stay at the bottom; only the four numbered rows move.
+
+The resulting order is written to `brt.toml` as `component_order` (see
+below) when you drop a row, so it's kept the next time you start brt.
 
 ## Configuration
 
@@ -70,10 +91,12 @@ keeps its built-in default. Top-level keys must come before any `[section]`.
 |---|---|---|
 | `update_ms` | Data refresh interval in milliseconds; must be greater than 0 | `1000` |
 | `debug` | Log at debug level and enable the debug panel (`d`) | `false` |
+| `component_order` | Top-to-bottom order of the 4 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4]` |
 
 ### Keybindings
 
-Keybindings live under `[keybindings.home]` and map a key to an action. Your
+Keybindings live under `[keybindings.<mode>]` — `home` for normal use,
+`move` for [move mode](#move-mode) — and map a key to an action. Your
 bindings are added to the defaults: you can bind an action to another key or
 rebind a key, but a default binding you don't mention stays in place.
 
@@ -85,7 +108,9 @@ and `f1` to `f12`. Chain keys for a sequence: `<g><g>`.
 
 Actions: `Quit`, `Suspend`, `Up`, `Down`, `PageUp`, `PageDown`,
 `ToggleProcessSortOrder`, `IncreaseUpdateInterval`, `DecreaseUpdateInterval`,
-`ToggleDebug`.
+`ToggleDebug`, `EnterMoveMode`, `ExitMoveMode`, `MoveComponentUp`,
+`MoveComponentDown`. `ToggleComponent` and `PickComponent` take the row
+number as a value, e.g. `"<2>" = { ToggleComponent = 2 }`.
 
 ### Example
 
