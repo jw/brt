@@ -1,7 +1,7 @@
 //! [`DebugPanel`]: an optional bottom panel showing recent log lines,
 //! shown only when `--debug` is on and the user toggles it visible.
 
-use super::{Component, RowSize};
+use super::{numbered_title, Component, RowSize};
 use crate::action::Action;
 use crate::config::Config;
 use crate::logging::LogBuffer;
@@ -45,7 +45,7 @@ impl Component for DebugPanel {
         if !self.visible {
             return Ok(());
         }
-        let block = Block::bordered().title("debug");
+        let block = Block::bordered().title(numbered_title(5, "debug"));
         let paragraph = Paragraph::new(self.log.lines().join("\n")).block(block);
         frame.render_widget(paragraph, area);
         Ok(())

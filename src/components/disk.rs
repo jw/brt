@@ -2,7 +2,7 @@
 //! disk showing used/total space and percentage.
 
 use super::graph::block_bar;
-use super::{Component, RowSize};
+use super::{numbered_title, Component, RowSize};
 use crate::action::Action;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
@@ -94,7 +94,7 @@ impl Component for DiskComponent {
     /// Draws a bordered "disks" block with one bar line per disk, sorted by mount point.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let block = Block::default()
-            .title_top(Line::from("disks").alignment(Alignment::Left))
+            .title_top(numbered_title(3, "disks").alignment(Alignment::Left))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::White))
             .border_type(BorderType::Rounded);

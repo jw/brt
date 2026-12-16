@@ -6,7 +6,7 @@
 
 use super::battery::BatteryComponent;
 use super::graph::block_bar;
-use super::{Component, RowSize};
+use super::{numbered_title, Component, RowSize};
 use crate::action::Action;
 use chrono::{DateTime, Local};
 use color_eyre::Result;
@@ -367,7 +367,7 @@ impl Component for CpuComponent<'_> {
         let right_line = right_title(&self.battery.line, self.update_interval_ms);
 
         let block = Block::default()
-            .title_top(Line::from("cpu").alignment(Alignment::Left))
+            .title_top(numbered_title(1, "cpu").alignment(Alignment::Left))
             .title_top(Line::from(time_text).alignment(Alignment::Center))
             .title_top(right_line.alignment(Alignment::Right))
             .borders(Borders::ALL)

@@ -2,7 +2,7 @@
 //! Cached/Free, each (besides Total) as a bar + humansize value + percentage.
 
 use super::graph::block_bar;
-use super::{Component, RowSize};
+use super::{numbered_title, Component, RowSize};
 use crate::action::Action;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
@@ -113,7 +113,7 @@ impl Component for MemComponent {
     /// bar line each for Used/Available/Cached/Free.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let block = Block::default()
-            .title_top(Line::from("mem").alignment(Alignment::Left))
+            .title_top(numbered_title(2, "mem").alignment(Alignment::Left))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::White))
             .border_type(BorderType::Rounded);

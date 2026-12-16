@@ -2,6 +2,8 @@ use color_eyre::Result;
 use crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::{
     layout::{Rect, Size},
+    style::{Color, Style},
+    text::{Line, Span},
     Frame,
 };
 use tokio::sync::mpsc::UnboundedSender;
@@ -17,6 +19,20 @@ pub mod fps;
 pub mod graph;
 pub mod mem;
 pub mod processes;
+
+/// Digits as Unicode superscript characters, index == digit (`SUPERSCRIPT_DIGITS[1] == '¹'`).
+const SUPERSCRIPT_DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+
+/// Builds a bordered component's left-aligned title: a red superscript
+/// number — btop-style, naming the key that toggles this box — followed by
+/// the component's own name. `number` must be a single digit (0-9).
+pub fn numbered_title(number: u8, name: &str) -> Line<'static> {
+    let superscript = SUPERSCRIPT_DIGITS[number as usize];
+    Line::from(vec![
+        Span::styled(superscript.to_string(), Style::default().fg(Color::Red)),
+        Span::raw(name.to_string()),
+    ])
+}
 
 /// `Component` is a trait that represents a visual and interactive element of the user interface.
 ///
@@ -156,6 +172,17 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers, MouseEventKind};
 
     use super::*;
+
+    #[test]
+    fn numbered_title_is_a_red_superscript_digit_directly_against_the_name() {
+        let title = numbered_title(2, "mem");
+
+        assert_eq!(title.spans.len(), 2);
+        assert_eq!(title.spans[0].content, "²");
+        assert_eq!(title.spans[0].style, Style::default().fg(Color::Red));
+        assert_eq!(title.spans[1].content, "mem");
+        assert_eq!(title.spans[1].style, Style::default());
+    }
 
     /// Implements only `draw` (the trait's one method with no default),
     /// so every other method below exercises the trait's own default.

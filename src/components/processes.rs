@@ -3,7 +3,7 @@
 //! on a background thread so a slow scan never blocks the UI.
 
 use super::graph::braille_graph;
-use super::{Component, RowSize};
+use super::{numbered_title, Component, RowSize};
 use crate::action::Action;
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
@@ -446,7 +446,7 @@ impl Component for ProcessesComponent {
         let process = format!("{}/{}", self.state.selected().unwrap_or(0) + 1, processes);
 
         let block = Block::default()
-            .title_top(Line::from("proc").alignment(Alignment::Left))
+            .title_top(numbered_title(4, "proc").alignment(Alignment::Left))
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::White))
