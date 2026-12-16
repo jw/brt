@@ -49,6 +49,7 @@ battery = "0.7.8"
 procfs = "0.18.0"
 uzers = "0.12.2"
 humansize = "2.1.3"
+toml_edit = "0.25.21"
 
 [build-dependencies]
 anyhow = "1.0.104"

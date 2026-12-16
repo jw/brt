@@ -60,6 +60,22 @@ fn default_component_order() -> Vec<u8> {
     vec![1, 2, 3, 4]
 }
 
+/// Writes `order` as `brt.toml`'s `component_order` under `config_dir`,
+/// creating the file (and `config_dir`, if missing) when neither exists
+/// yet, and leaving everything else already in the file — other keys,
+/// comments, formatting — untouched. Called when the user drops a row in
+/// move mode, so the new order survives a restart.
+pub fn save_component_order(order: &[u8], config_dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(config_dir)?;
+    let path = config_dir.join("brt.toml");
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
+    let array: toml_edit::Array = order.iter().map(|&n| n as i64).collect();
+    doc["component_order"] = toml_edit::value(array);
+    std::fs::write(path, doc.to_string())?;
+    Ok(())
+}
+
 /// Rejects anything that isn't a permutation of `[1, 2, 3, 4]` — `App`
 /// indexes into this positionally and assumes exactly those 4 numbers.
 fn deserialize_component_order<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
@@ -482,6 +498,18 @@ mod tests {
         });
     }
 
+    // Unlike `use_isolated_config_dir`'s single shared directory (fine for
+    // read-only tests), a `save_component_order` test actually writes a
+    // file, so each one gets its own throwaway directory to avoid stepping
+    // on the others (or on anything `BRT_CONFIG` already points at).
+    fn unique_temp_dir() -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("brt-test-save-{nanos}"))
+    }
+
     #[test]
     fn test_parse_style_default() {
         let style = parse_style("");
@@ -597,6 +625,52 @@ mod tests {
             move_keys.get(&parse_key_sequence("<esc>").unwrap_or_default()),
             Some(&Action::ExitMoveMode)
         );
+    }
+
+    #[test]
+    fn save_component_order_creates_brt_toml_when_none_exists() {
+        let dir = unique_temp_dir();
+
+        save_component_order(&[2, 1, 4, 3], &dir).unwrap();
+
+        let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
+        let parsed: Config = toml::from_str(&written).unwrap();
+        assert_eq!(parsed.config.component_order, vec![2, 1, 4, 3]);
+    }
+
+    #[test]
+    fn save_component_order_preserves_unrelated_existing_content() {
+        let dir = unique_temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("brt.toml"),
+            "# a comment the user wrote\n\
+             [keybindings.home]\n\
+             \"<x>\" = \"Quit\"\n",
+        )
+        .unwrap();
+
+        save_component_order(&[3, 1, 2, 4], &dir).unwrap();
+
+        let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
+        assert!(written.contains("# a comment the user wrote"));
+        assert!(written.contains("\"<x>\" = \"Quit\""));
+        let parsed: Config = toml::from_str(&written).unwrap();
+        assert_eq!(parsed.config.component_order, vec![3, 1, 2, 4]);
+    }
+
+    #[test]
+    fn save_component_order_overwrites_an_existing_value_in_place() {
+        let dir = unique_temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("brt.toml"), "component_order = [1, 2, 3, 4]\n").unwrap();
+
+        save_component_order(&[4, 3, 2, 1], &dir).unwrap();
+
+        let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
+        assert_eq!(written.matches("component_order").count(), 1);
+        let parsed: Config = toml::from_str(&written).unwrap();
+        assert_eq!(parsed.config.component_order, vec![4, 3, 2, 1]);
     }
 
     #[test]

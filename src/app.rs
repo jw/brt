@@ -4,7 +4,7 @@ use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::mpsc;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
@@ -15,7 +15,7 @@ use crate::components::processes::ProcessesComponent;
 use crate::{
     action::Action,
     components::{Component, RowSize},
-    config::Config,
+    config::{get_config_dir, save_component_order, Config},
     tui::{Event, Tui},
 };
 
@@ -215,6 +215,10 @@ impl App {
                 Action::ExitMoveMode => {
                     self.mode = Mode::Home;
                     self.moving = None;
+                    if let Err(err) = save_component_order(&self.component_order, &get_config_dir())
+                    {
+                        warn!("Failed to save component_order to brt.toml: {err}");
+                    }
                 }
                 Action::PickComponent(number) => self.moving = Some(number),
                 Action::MoveComponentUp => {
@@ -413,6 +417,25 @@ mod tests {
         std::iter::from_fn(|| app.action_rx.try_recv().ok()).collect()
     }
 
+    // `Action::ExitMoveMode` calls `save_component_order(_, &get_config_dir())`
+    // for real. `get_config_dir()` resolves `BRT_CONFIG` through a
+    // process-wide `lazy_static`, captured on first use — if nothing has
+    // pointed it at a safe temp dir yet by the time that happens, it falls
+    // back to the *real* OS config directory (e.g. `~/.config/brt`), and a
+    // test sending `ExitMoveMode` would actually write there. Mirrors
+    // `config.rs`'s own `use_isolated_config_dir` (same target directory,
+    // so either module's tests can win the race setting it) — any test
+    // here that reaches `ExitMoveMode` through `handle_actions` must call
+    // this first.
+    fn use_isolated_config_dir() {
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(|| {
+            let dir = std::env::temp_dir().join("brt-test-config");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::env::set_var("BRT_CONFIG", dir);
+        });
+    }
+
     #[tokio::test]
     async fn new_computes_update_interval_ms_from_the_update_rate() {
         let evenly = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
@@ -605,6 +628,7 @@ mod tests {
 
     #[tokio::test]
     async fn handle_actions_exit_move_mode_switches_back_to_home_and_drops_the_pick() {
+        use_isolated_config_dir();
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
         app.action_tx.send(Action::EnterMoveMode).unwrap();
