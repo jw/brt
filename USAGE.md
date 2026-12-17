@@ -44,13 +44,17 @@ is an interval in *milliseconds*: `--update-rate 2` is the same as
 | `r` | Reverse the process sort order (CPU% descending ↔ ascending) |
 | `+` | Refresh less often (interval +100 ms) |
 | `-` | Refresh more often (interval −100 ms, down to 100 ms) |
-| `d` | Show or hide the debug panel (only when `debug = true`, see below) |
+| `d` | Show or hide the debug panel (fps/tick readout plus recent logs; only when `debug = true`, see below) |
 | `1` `2` `3` `4` | Show or hide that numbered row (cpu/mem/disk/proc) |
 | `m` | Enter move mode, to reorder the numbered rows |
 
 The current refresh interval is shown in the CPU panel. The cpu, mem, disk
 and proc panels each show their number as a small superscript digit in
 their title, e.g. `²mem`.
+
+A menu bar at the bottom of the screen reads `Options | Help | Move |
+Quit`, with each item's key letter in red. `Move` and `Quit` are the `m`
+and `q` keys above; `Options` and `Help` aren't implemented yet.
 
 ## Move mode
 
@@ -63,8 +67,9 @@ reordered top to bottom. Press `m` to enter move mode:
 | `Up` / `Down` | Shift the picked-up row one slot, wrapping past the top/bottom instead of stopping there |
 | `m`, `Esc` | Drop the row and return to normal use |
 
-The footer shows a hint while move mode is active. The debug panel and the
-footer itself always stay at the bottom; only the four numbered rows move.
+The menu bar shows a hint in place of its usual `Options | Help | Move |
+Quit` text while move mode is active. The debug panel and the menu bar
+itself always stay at the bottom; only the four numbered rows move.
 
 The resulting order is written to `brt.toml` as `component_order` (see
 below) when you drop a row, so it's kept the next time you start brt.
