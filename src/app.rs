@@ -42,7 +42,7 @@ pub struct App {
     mem: MemComponent,
     disk: DiskComponent,
     processes: ProcessesComponent,
-    debug: DebugPanel,
+    debug: DebugPanel<'static>,
     menu: MenuBar,
     /// Numbers (from each component's title, e.g. `2` for "²mem") currently
     /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
