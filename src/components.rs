@@ -14,10 +14,10 @@ pub mod battery;
 pub mod cpu;
 pub mod debug;
 pub mod disk;
-pub mod footer;
 pub mod fps;
 pub mod graph;
 pub mod mem;
+pub mod menu;
 pub mod processes;
 
 /// Digits as Unicode superscript characters, index == digit (`SUPERSCRIPT_DIGITS[1] == '¹'`).

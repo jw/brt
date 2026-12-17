@@ -9,8 +9,8 @@ use tracing::{debug, info, warn};
 use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
 use crate::components::disk::DiskComponent;
-use crate::components::footer::Footer;
 use crate::components::mem::MemComponent;
+use crate::components::menu::MenuBar;
 use crate::components::processes::ProcessesComponent;
 use crate::{
     action::Action,
@@ -43,7 +43,7 @@ pub struct App {
     disk: DiskComponent,
     processes: ProcessesComponent,
     debug: DebugPanel,
-    footer: Footer<'static>,
+    menu: MenuBar,
     /// Numbers (from each component's title, e.g. `2` for "²mem") currently
     /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
     hidden_components: HashSet<u8>,
@@ -84,7 +84,7 @@ impl App {
             disk: DiskComponent::default(),
             processes: ProcessesComponent::default(),
             debug: DebugPanel::default(),
-            footer: Footer::default(),
+            menu: MenuBar::default(),
             hidden_components: HashSet::new(),
             component_order: config.config.component_order.clone(),
             moving: None,
@@ -262,7 +262,7 @@ impl App {
             &mut self.disk,
             &mut self.processes,
             &mut self.debug,
-            &mut self.footer,
+            &mut self.menu,
         ]
     }
 
@@ -276,7 +276,7 @@ impl App {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
             // The 4 movable rows in `component_order`'s sequence, then
-            // debug(5) and footer(0), which are never reordered.
+            // debug(5) and the menu bar(0), which are never reordered.
             let order: [u8; 6] = [
                 self.component_order[0],
                 self.component_order[1],
@@ -292,7 +292,7 @@ impl App {
                     3 => self.disk.row_size(),
                     4 => self.processes.row_size(),
                     5 => self.debug.row_size(),
-                    0 => self.footer.row_size(),
+                    0 => self.menu.row_size(),
                     _ => unreachable!("component_order only ever holds 1..=4"),
                 };
                 effective_row_size(&self.hidden_components, number, natural)
@@ -309,7 +309,7 @@ impl App {
                     3 => &mut self.disk,
                     4 => &mut self.processes,
                     5 => &mut self.debug,
-                    0 => &mut self.footer,
+                    0 => &mut self.menu,
                     _ => unreachable!(),
                 };
                 if let Err(err) = component.draw(frame, area) {

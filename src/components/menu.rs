@@ -1,0 +1,158 @@
+use super::{highlighted_key, Component};
+use crate::action::Action;
+use color_eyre::Result;
+use ratatui::prelude::*;
+use ratatui::widgets::Paragraph;
+
+/// What the menu bar shows instead of (in place of) the usual menu items
+/// while move mode is active, mirroring [`crate::app::App`]'s own
+/// `mode`/`moving` state via the same broadcast [`Action`]s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum MoveHint {
+    #[default]
+    Hidden,
+    Picking,
+    Moving(u8),
+}
+
+/// The bottom menu bar: `Options | Help | Move | Quit` (with each item's
+/// key letter in red), replaced by the move-mode hint while moving.
+#[derive(Default)]
+pub struct MenuBar {
+    move_hint: MoveHint,
+}
+
+impl Component for MenuBar {
+    fn update(&mut self, action: Action) -> Result<Option<Action>> {
+        match action {
+            Action::EnterMoveMode => self.move_hint = MoveHint::Picking,
+            Action::PickComponent(number) => self.move_hint = MoveHint::Moving(number),
+            Action::ExitMoveMode => self.move_hint = MoveHint::Hidden,
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
+        let line = match move_hint_text(self.move_hint) {
+            Some(hint) => Line::raw(hint),
+            None => menu_line(),
+        };
+        frame.render_widget(Paragraph::new(line), area);
+
+        Ok(())
+    }
+}
+
+/// The default menu bar line, shown whenever no move hint pre-empts it:
+/// each item's key letter in red, items separated by " | ".
+fn menu_line() -> Line<'static> {
+    let items = ["Options", "Help", "Move", "Quit"];
+    let mut spans = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw(" | "));
+        }
+        spans.extend(highlighted_key(item));
+    }
+    Line::from(spans)
+}
+
+/// The hint text for the current `MoveHint`, or `None` when hidden.
+fn move_hint_text(hint: MoveHint) -> Option<String> {
+    match hint {
+        MoveHint::Hidden => None,
+        MoveHint::Picking => Some("move: [1-4] pick a row · m/esc cancel".to_string()),
+        MoveHint::Moving(number) => Some(format!("move {number}: ↑↓ reorder · m/esc done")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    #[test]
+    fn move_hint_defaults_to_hidden() {
+        let menu = MenuBar::default();
+
+        assert_eq!(menu.move_hint, MoveHint::Hidden);
+    }
+
+    #[test]
+    fn entering_move_mode_shows_the_picking_hint() {
+        let mut menu = MenuBar::default();
+
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        assert_eq!(menu.move_hint, MoveHint::Picking);
+    }
+
+    #[test]
+    fn picking_a_component_shows_which_one_is_being_moved() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        menu.update(Action::PickComponent(2)).unwrap();
+
+        assert_eq!(menu.move_hint, MoveHint::Moving(2));
+    }
+
+    #[test]
+    fn exiting_move_mode_hides_the_hint_again() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+        menu.update(Action::PickComponent(2)).unwrap();
+
+        menu.update(Action::ExitMoveMode).unwrap();
+
+        assert_eq!(menu.move_hint, MoveHint::Hidden);
+    }
+
+    #[test]
+    fn draw_renders_the_moving_hint_text_in_the_menu_row() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+        menu.update(Action::PickComponent(2)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..60)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("move 2: ↑↓ reorder · m/esc done"),
+            "expected the move hint at the start of the row, got {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_menu_items_with_their_key_letters_in_red() {
+        let mut menu = MenuBar::default();
+        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let rendered: String = (0..60)
+            .map(|x| buffer.cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("Options | Help | Move | Quit"),
+            "expected the menu items, got {rendered:?}"
+        );
+        for x in [0u16, 10, 17, 24] {
+            assert_eq!(
+                buffer.cell((x, 0)).unwrap().fg,
+                Color::Red,
+                "expected a red key letter at column {x}"
+            );
+        }
+    }
+}
