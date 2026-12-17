@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+- 📝 document move_highlight_color
+- ✨ highlight the picked row's border in move mode
+- 🐛 fix wraparound in move mode to rotate, not swap with the far end
+- 📝 document the numbered-row toggle and move mode
+- 💾 persist the move-mode row order to brt.toml
+- ✨ reorder the numbered rows with move mode
+- ✨ toggle a numbered component's visibility with its number key
+- ✨ add a red superscript number to each bordered component's title
+
 ## 0.6.1 — 2026-12-10
 
 - :arrow_up: Bump the cargo group across 1 directory with 10 updates
