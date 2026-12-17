@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2026-12-17
+
+- 📝 document the menu bar and the debug panel's fps line
+- ✨ show the fps/tick counter as the debug panel's first line
+- ✨ replace the footer with a menu bar
+- ✨ add the highlighted_key helper for menu-style key labels
+
 ## 0.7.0 — 2026-12-17
 
 - 📝 document move_highlight_color
