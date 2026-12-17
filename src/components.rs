@@ -35,6 +35,20 @@ pub fn border_color(is_picked: bool, highlight_color: Option<Color>) -> Color {
     }
 }
 
+/// Splits `label` into its first character (styled red, the key that
+/// triggers it) and the rest (default style) — e.g. for a menu item like
+/// "Options", bound to the `o` key.
+pub fn highlighted_key(label: &str) -> Vec<Span<'static>> {
+    let mut chars = label.chars();
+    let Some(first) = chars.next() else {
+        return vec![];
+    };
+    vec![
+        Span::styled(first.to_string(), Style::default().fg(Color::Red)),
+        Span::raw(chars.as_str().to_string()),
+    ]
+}
+
 /// Builds a bordered component's left-aligned title: a red superscript
 /// number — btop-style, naming the key that toggles this box — followed by
 /// the component's own name. `number` must be a single digit (0-9).
@@ -184,6 +198,17 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers, MouseEventKind};
 
     use super::*;
+
+    #[test]
+    fn highlighted_key_styles_the_first_character_red_and_the_rest_default() {
+        let spans = highlighted_key("Options");
+
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].content, "O");
+        assert_eq!(spans[0].style, Style::default().fg(Color::Red));
+        assert_eq!(spans[1].content, "ptions");
+        assert_eq!(spans[1].style, Style::default());
+    }
 
     #[test]
     fn numbered_title_is_a_red_superscript_digit_directly_against_the_name() {
