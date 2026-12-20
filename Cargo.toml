@@ -50,6 +50,7 @@ procfs = "0.18.0"
 uzers = "0.12.2"
 humansize = "2.1.3"
 toml_edit = "0.25.21"
+parse-style = { version = "0.4.1", default-features = false, features = ["ratatui"] }
 
 [build-dependencies]
 anyhow = "1.0.104"
