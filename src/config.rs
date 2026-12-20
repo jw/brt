@@ -76,8 +76,9 @@ fn default_move_highlight_color() -> Color {
     parse_color("yellow").expect("\"yellow\" is a color parse_color recognizes")
 }
 
-/// Rejects anything `parse_color` doesn't recognize (see its own list of
-/// accepted names: `"yellow"`, `"red"`, `"color123"`, `"rgb123"`, ...).
+/// Rejects anything `parse_color` doesn't recognize: a rich-style color
+/// word such as `"yellow"`, `"bright_red"`, `"color(123)"`, `"rgb(1,2,3)"`,
+/// `"#1a2b3c"`, or `"default"`.
 fn deserialize_move_highlight_color<'de, D>(deserializer: D) -> Result<Color, D::Error>
 where
     D: Deserializer<'de>,
@@ -439,69 +440,13 @@ fn process_color_string(color_str: &str) -> (String, Modifier) {
     (color, modifiers)
 }
 
+/// Parses a single rich-style color word (e.g. `"yellow"`, `"bright_red"`,
+/// `"color(123)"`, `"rgb(10,20,30)"`, `"#1a2b3c"`, `"default"`) via the
+/// `parse-style` crate's [`rich`-compatible syntax][syntax].
+///
+/// [syntax]: https://rich.readthedocs.io/en/stable/style.html
 fn parse_color(s: &str) -> Option<Color> {
-    let s = s.trim_start();
-    let s = s.trim_end();
-    if s.contains("bright color") {
-        let s = s.trim_start_matches("bright ");
-        let c = s
-            .trim_start_matches("color")
-            .parse::<u8>()
-            .unwrap_or_default();
-        Some(Color::Indexed(c.wrapping_shl(8)))
-    } else if s.contains("color") {
-        let c = s
-            .trim_start_matches("color")
-            .parse::<u8>()
-            .unwrap_or_default();
-        Some(Color::Indexed(c))
-    } else if s.contains("gray") {
-        let c = 232
-            + s.trim_start_matches("gray")
-                .parse::<u8>()
-                .unwrap_or_default();
-        Some(Color::Indexed(c))
-    } else if s.contains("rgb") {
-        let red = (s.as_bytes()[3] as char).to_digit(10).unwrap_or_default() as u8;
-        let green = (s.as_bytes()[4] as char).to_digit(10).unwrap_or_default() as u8;
-        let blue = (s.as_bytes()[5] as char).to_digit(10).unwrap_or_default() as u8;
-        let c = 16 + red * 36 + green * 6 + blue;
-        Some(Color::Indexed(c))
-    } else if s == "bold black" {
-        Some(Color::Indexed(8))
-    } else if s == "bold red" {
-        Some(Color::Indexed(9))
-    } else if s == "bold green" {
-        Some(Color::Indexed(10))
-    } else if s == "bold yellow" {
-        Some(Color::Indexed(11))
-    } else if s == "bold blue" {
-        Some(Color::Indexed(12))
-    } else if s == "bold magenta" {
-        Some(Color::Indexed(13))
-    } else if s == "bold cyan" {
-        Some(Color::Indexed(14))
-    } else if s == "bold white" {
-        Some(Color::Indexed(15))
-    } else if s == "black" {
-        Some(Color::Indexed(0))
-    } else if s == "red" {
-        Some(Color::Indexed(1))
-    } else if s == "green" {
-        Some(Color::Indexed(2))
-    } else if s == "yellow" {
-        Some(Color::Indexed(3))
-    } else if s == "blue" {
-        Some(Color::Indexed(4))
-    } else if s == "magenta" {
-        Some(Color::Indexed(5))
-    } else if s == "cyan" {
-        Some(Color::Indexed(6))
-    } else if s == "white" {
-        Some(Color::Indexed(7))
-    } else {
-        None
-    }
+    s.trim().parse::<parse_style::Color>().ok().map(Color::from)
 }
 
 #[cfg(test)]
@@ -571,10 +516,39 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_color_rgb() {
-        let color = parse_color("rgb123");
-        let expected = 16 + 36 + 2 * 6 + 3;
-        assert_eq!(color, Some(Color::Indexed(expected)));
+    fn parse_color_recognizes_color_index_syntax() {
+        let color = parse_color("color(123)");
+        assert_eq!(color, Some(Color::Indexed(123)));
+    }
+
+    #[test]
+    fn parse_color_recognizes_rgb_syntax() {
+        let color = parse_color("rgb(10,20,30)");
+        assert_eq!(color, Some(Color::Rgb(10, 20, 30)));
+    }
+
+    #[test]
+    fn parse_color_recognizes_hex_syntax() {
+        let color = parse_color("#1a2b3c");
+        assert_eq!(color, Some(Color::Rgb(0x1a, 0x2b, 0x3c)));
+    }
+
+    #[test]
+    fn parse_color_treats_default_as_terminal_reset() {
+        let color = parse_color("default");
+        assert_eq!(color, Some(Color::Reset));
+    }
+
+    #[test]
+    fn parse_color_is_case_insensitive() {
+        let color = parse_color("RED");
+        assert_eq!(color, Some(Color::Indexed(1)));
+    }
+
+    #[test]
+    fn parse_color_recognizes_bright_named_colors() {
+        let color = parse_color("bright_red");
+        assert_eq!(color, Some(Color::Indexed(9)));
     }
 
     #[test]
