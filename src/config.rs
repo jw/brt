@@ -557,6 +557,30 @@ mod tests {
         assert_eq!(color, None);
     }
 
+    // Regression tests for https://github.com/jw/brt/issues/82: the old
+    // hand-rolled parser indexed raw bytes and did unchecked `u8` arithmetic,
+    // so a short or out-of-range value panicked instead of being rejected.
+
+    #[test]
+    fn parse_color_rejects_a_truncated_rgb_value_without_panicking() {
+        assert_eq!(parse_color("rgb"), None);
+        assert_eq!(parse_color("rgb12"), None);
+    }
+
+    #[test]
+    fn parse_color_rejects_an_out_of_range_color_index() {
+        assert_eq!(parse_color("color(999)"), None);
+    }
+
+    // Regression test for https://github.com/jw/brt/issues/84: the
+    // old "bright colorN" syntax silently computed the wrong index
+    // (`u8::wrapping_shl(8)` is always 0). It's no longer part of the
+    // accepted syntax at all, so it's now rejected outright.
+    #[test]
+    fn parse_color_rejects_the_retired_bright_colorn_syntax() {
+        assert_eq!(parse_color("bright color5"), None);
+    }
+
     #[test]
     fn test_config() -> Result<()> {
         use_isolated_config_dir();

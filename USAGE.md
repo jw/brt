@@ -99,10 +99,11 @@ keeps its built-in default. Top-level keys must come before any `[section]`.
 | `component_order` | Top-to-bottom order of the 4 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4]` |
 | `move_highlight_color` | Border color of the row currently picked up in move mode | `"yellow"` |
 
-Recognized color names: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
-`cyan`, `white`, their `"bold "`-prefixed brighter variants, `"grayN"`
-(0-23), `"colorN"` (0-255, an 8-bit palette index), `"bright colorN"`, and
-`"rgbRGB"` (e.g. `"rgb500"` for red). An unrecognized name is rejected at
+Recognized colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
+`cyan`, `white`, their `"bright_"`-prefixed brighter variants (e.g.
+`"bright_red"`), `"color(N)"` (0-255, an 8-bit palette index), `"rgb(R,G,B)"`
+(each 0-255), `"#rrggbb"` hex, and `"default"` for the terminal's own color.
+Color names are case-insensitive. An unrecognized value is rejected at
 startup.
 
 ### Keybindings
