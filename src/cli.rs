@@ -1,15 +1,20 @@
 use clap::Parser;
+use std::time::Duration;
 
 // A zero, negative, infinite or NaN rate turns into a non-finite
 // `Duration` in tui.rs's `interval()` calls, which panics (issue: "brt
-// --tick-rate 0 crashes brt"). Reject those here instead, with a normal
-// clap error, before the app starts.
+// --tick-rate 0 crashes brt"). An extremely small positive rate has the
+// same effect from the other direction: `1.0 / rate` overflows `Duration`
+// (whose max is ~1.8e19 seconds; see issue #90). Reject both here instead,
+// with a normal clap error, before the app starts.
 fn positive_finite(raw: &str) -> Result<f64, String> {
     let value: f64 = raw.parse().map_err(|_| format!("`{raw}` isn't a number"))?;
-    if value > 0.0 && value.is_finite() {
+    if value > 0.0 && value.is_finite() && Duration::try_from_secs_f64(1.0 / value).is_ok() {
         Ok(value)
     } else {
-        Err(format!("must be a positive, finite number, got `{raw}`"))
+        Err(format!(
+            "must be a positive, finite number not too close to 0, got `{raw}`"
+        ))
     }
 }
 
@@ -62,6 +67,16 @@ mod tests {
     #[test]
     fn tick_rate_of_zero_is_rejected_instead_of_crashing_later() {
         assert!(Cli::try_parse_from(["brt", "--tick-rate", "0"]).is_err());
+    }
+
+    // Regression test for https://github.com/jw/brt/issues/90: a tiny
+    // positive tick rate is accepted by the old `value > 0.0 &&
+    // value.is_finite()` check, but `1.0 / tick_rate` overflows `Duration`
+    // (whose max is ~1.8e19 seconds), panicking later in tui.rs instead of
+    // being rejected here.
+    #[test]
+    fn an_extremely_small_tick_rate_is_rejected_instead_of_crashing_later() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "1e-300"]).is_err());
     }
 
     #[test]
