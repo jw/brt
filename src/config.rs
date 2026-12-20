@@ -399,11 +399,22 @@ impl<'de> Deserialize<'de> for Styles {
     }
 }
 
+/// Finds the byte offset of the first case-insensitive `"on "` in `line`,
+/// matched directly against `line`'s own bytes (rather than a lowercased
+/// copy, whose byte offsets can diverge from the original's — e.g. `"Å"`
+/// lowercases to the shorter `"å"` — and aren't safe to reuse on it).
+fn find_on_marker(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    line.char_indices().find_map(|(i, _)| {
+        let end = i.checked_add(3)?;
+        (end <= bytes.len() && bytes[i..end].eq_ignore_ascii_case(b"on ")).then_some(i)
+    })
+}
+
 /// Parses a style string like `"underline red on blue"` into foreground
 /// color, background color (after `"on "`), and modifiers.
 pub fn parse_style(line: &str) -> Style {
-    let (foreground, background) =
-        line.split_at(line.to_lowercase().find("on ").unwrap_or(line.len()));
+    let (foreground, background) = line.split_at(find_on_marker(line).unwrap_or(line.len()));
     let foreground = process_color_string(foreground);
     let background = process_color_string(&background.replace("on ", ""));
 
@@ -485,6 +496,16 @@ mod tests {
     fn test_parse_style_default() {
         let style = parse_style("");
         assert_eq!(style, Style::default());
+    }
+
+    // Regression test for https://github.com/jw/brt/issues/82: lowercasing
+    // can change a string's byte length (U+212B "Å" lowercases to the
+    // 2-byte "å", down from 3 bytes), so an index found in the lowercased
+    // copy doesn't necessarily land on a char boundary in the original —
+    // `split_at` panics instead of just mis-parsing.
+    #[test]
+    fn parse_style_does_not_panic_on_unicode_that_shrinks_when_lowercased() {
+        parse_style("\u{212B}on blue");
     }
 
     #[test]
