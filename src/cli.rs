@@ -1,19 +1,21 @@
 use clap::Parser;
-use std::time::Duration;
 
-// A zero, negative, infinite or NaN rate turns into a non-finite
-// `Duration` in tui.rs's `interval()` calls, which panics (issue: "brt
-// --tick-rate 0 crashes brt"). An extremely small positive rate has the
-// same effect from the other direction: `1.0 / rate` overflows `Duration`
-// (whose max is ~1.8e19 seconds; see issue #90). Reject both here instead,
-// with a normal clap error, before the app starts.
+// Ticks/frames/updates per second. Below `MIN_RATE`, `1.0 / rate` overflows
+// `Duration` (whose max is ~1.8e19 seconds; see issue #90); above
+// `MAX_RATE`, it rounds to a zero `Duration`, which `tokio::time::interval`
+// then panics on with "`period` must be non-zero". Both bounds have
+// enormous headroom versus any rate a real terminal UI would ever use, so
+// this also doubles as a sanity check rather than just a panic guard.
+const MIN_RATE: f64 = 0.001;
+const MAX_RATE: f64 = 10_000.0;
+
 fn positive_finite(raw: &str) -> Result<f64, String> {
     let value: f64 = raw.parse().map_err(|_| format!("`{raw}` isn't a number"))?;
-    if value > 0.0 && value.is_finite() && Duration::try_from_secs_f64(1.0 / value).is_ok() {
+    if (MIN_RATE..=MAX_RATE).contains(&value) {
         Ok(value)
     } else {
         Err(format!(
-            "must be a positive, finite number not too close to 0, got `{raw}`"
+            "must be between {MIN_RATE} and {MAX_RATE}, got `{raw}`"
         ))
     }
 }
@@ -77,6 +79,35 @@ mod tests {
     #[test]
     fn an_extremely_small_tick_rate_is_rejected_instead_of_crashing_later() {
         assert!(Cli::try_parse_from(["brt", "--tick-rate", "1e-300"]).is_err());
+    }
+
+    // A rate this large makes `1.0 / rate` round to a zero `Duration`,
+    // which `Duration::try_from_secs_f64` accepts (it's a valid, if
+    // useless, duration) but `tokio::time::interval` then panics on with
+    // "`period` must be non-zero".
+    #[test]
+    fn an_extremely_large_tick_rate_is_rejected_instead_of_crashing_later() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "2000000000"]).is_err());
+    }
+
+    #[test]
+    fn a_tick_rate_right_at_the_minimum_is_accepted() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "0.001"]).is_ok());
+    }
+
+    #[test]
+    fn a_tick_rate_just_below_the_minimum_is_rejected() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "0.0009"]).is_err());
+    }
+
+    #[test]
+    fn a_tick_rate_right_at_the_maximum_is_accepted() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "10000"]).is_ok());
+    }
+
+    #[test]
+    fn a_tick_rate_just_above_the_maximum_is_rejected() {
+        assert!(Cli::try_parse_from(["brt", "--tick-rate", "10000.1"]).is_err());
     }
 
     #[test]
