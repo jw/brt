@@ -1,8 +1,10 @@
 use super::{highlighted_key, Component};
 use crate::action::Action;
+use crate::app::no_table_visible;
 use color_eyre::Result;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
+use std::collections::HashSet;
 
 /// What the menu bar shows instead of (in place of) the usual menu items
 /// while move mode is active, mirroring [`crate::app::App`]'s own
@@ -20,6 +22,10 @@ enum MoveHint {
 #[derive(Default)]
 pub struct MenuBar {
     move_hint: MoveHint,
+    /// Mirrors [`crate::app::App`]'s own `hidden_components`, tracked here
+    /// too so the menu can gray out "Move" once [`no_table_visible`] (there's
+    /// nothing left to pick up and move).
+    hidden_components: HashSet<u8>,
 }
 
 impl Component for MenuBar {
@@ -28,6 +34,9 @@ impl Component for MenuBar {
             Action::EnterMoveMode => self.move_hint = MoveHint::Picking,
             Action::PickComponent(number) => self.move_hint = MoveHint::Moving(number),
             Action::ExitMoveMode => self.move_hint = MoveHint::Hidden,
+            Action::ToggleComponent(number) if !self.hidden_components.remove(&number) => {
+                self.hidden_components.insert(number);
+            }
             _ => {}
         }
         Ok(None)
@@ -36,7 +45,7 @@ impl Component for MenuBar {
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let line = match move_hint_text(self.move_hint) {
             Some(hint) => Line::raw(hint),
-            None => menu_line(),
+            None => menu_line(no_table_visible(&self.hidden_components)),
         };
         frame.render_widget(Paragraph::new(line), area);
 
@@ -45,15 +54,21 @@ impl Component for MenuBar {
 }
 
 /// The default menu bar line, shown whenever no move hint pre-empts it:
-/// each item's key letter in red, items separated by " | ".
-fn menu_line() -> Line<'static> {
+/// each item's key letter in red, items separated by " | ". "Move" renders
+/// dark gray instead (no red key letter) while `move_disabled` — there's no
+/// table row left to pick up and move.
+fn menu_line(move_disabled: bool) -> Line<'static> {
     let items = ["Options", "Help", "Move", "Quit"];
     let mut spans = Vec::new();
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw(" | "));
         }
-        spans.extend(highlighted_key(item));
+        if *item == "Move" && move_disabled {
+            spans.push(Span::styled(*item, Style::default().fg(Color::DarkGray)));
+        } else {
+            spans.extend(highlighted_key(item));
+        }
     }
     Line::from(spans)
 }
@@ -128,6 +143,28 @@ mod tests {
             rendered.starts_with("move 2: ↑↓ reorder · m/esc done"),
             "expected the move hint at the start of the row, got {rendered:?}"
         );
+    }
+
+    #[test]
+    fn draw_renders_the_move_item_grayed_out_once_every_row_is_hidden() {
+        let mut menu = MenuBar::default();
+        for number in 1..=4 {
+            menu.update(Action::ToggleComponent(number)).unwrap();
+        }
+        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        for x in [17u16, 18, 19, 20] {
+            assert_eq!(
+                buffer.cell((x, 0)).unwrap().fg,
+                Color::DarkGray,
+                "expected \"Move\" grayed out at column {x}"
+            );
+        }
     }
 
     #[test]

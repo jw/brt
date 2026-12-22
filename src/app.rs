@@ -361,7 +361,9 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
 
 /// True once every one of the 4 movable rows is hidden — i.e. there's no
 /// table left on screen, and the about screen should take over instead.
-fn no_table_visible(hidden: &HashSet<u8>) -> bool {
+/// Also used by [`crate::components::menu::MenuBar`] to gray out "Move",
+/// since there's nothing left to pick up and move.
+pub(crate) fn no_table_visible(hidden: &HashSet<u8>) -> bool {
     (1..=4).all(|n| hidden.contains(&n))
 }
 
