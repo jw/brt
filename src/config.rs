@@ -373,7 +373,7 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
 }
 
 /// Per-[`Mode`] map from a UI element name to its [`Style`]. Deserializes
-/// from the `"bold red on blue"`-style string form via [`parse_style`].
+/// from the `"bold red on blue"`-style string form via [`parse_style()`].
 #[derive(Clone, Debug, Default, Deref, DerefMut)]
 pub struct Styles(pub HashMap<Mode, HashMap<String, Style>>);
 
@@ -502,7 +502,7 @@ mod tests {
     // can change a string's byte length (U+212B "Å" lowercases to the
     // 2-byte "å", down from 3 bytes), so an index found in the lowercased
     // copy doesn't necessarily land on a char boundary in the original —
-    // `split_at` panics instead of just mis-parsing.
+    // `split_at` panics instead of just parsing it wrong.
     #[test]
     fn parse_style_does_not_panic_on_unicode_that_shrinks_when_lowercased() {
         parse_style("\u{212B}on blue");
