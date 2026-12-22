@@ -336,6 +336,12 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
     }
 }
 
+/// True once every one of the 4 movable rows is hidden — i.e. there's no
+/// table left on screen, and the about screen should take over instead.
+fn no_table_visible(hidden: &HashSet<u8>) -> bool {
+    (1..=4).all(|n| hidden.contains(&n))
+}
+
 /// Moves `number` to the slot `delta` away (+1 down, -1 up) from its
 /// current position, wrapping past either end like a loop: moving the top
 /// row up sends it to the bottom (shifting every other row up one slot to
@@ -759,6 +765,20 @@ mod tests {
         let size = effective_row_size(&hidden, 2, natural);
 
         assert_eq!(size, natural);
+    }
+
+    #[test]
+    fn no_table_visible_is_false_while_any_of_the_4_rows_is_still_shown() {
+        let hidden = HashSet::from([1, 2, 3]);
+
+        assert!(!no_table_visible(&hidden));
+    }
+
+    #[test]
+    fn no_table_visible_is_true_once_all_4_rows_are_hidden() {
+        let hidden = HashSet::from([1, 2, 3, 4]);
+
+        assert!(no_table_visible(&hidden));
     }
 
     #[test]
