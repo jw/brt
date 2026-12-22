@@ -54,6 +54,10 @@ pub enum Action {
     MoveComponentDown,
     /// Reverses the process list's sort order (ascending instead of descending).
     ToggleProcessSortOrder,
+    /// Cycles the process list's sort column forward (btop's Right).
+    NextProcessSortColumn,
+    /// Cycles the process list's sort column backward (btop's Left).
+    PreviousProcessSortColumn,
     /// Make the data-refresh clock tick less often.
     IncreaseUpdateInterval,
     /// Make the data-refresh clock tick more often.

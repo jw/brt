@@ -3,7 +3,7 @@
 //! on a background thread so a slow scan never blocks the UI.
 
 use super::graph::braille_graph;
-use super::{border_color, numbered_title, Component, RowSize};
+use super::{border_color, highlighted_key, numbered_title, Component, RowSize};
 use crate::action::Action;
 use crate::config::Config;
 use color_eyre::Result;
@@ -25,6 +25,62 @@ use std::thread;
 use std::time::Duration;
 use tracing::{error, info};
 use uzers::get_user_by_uid;
+
+/// Which field the process list is currently sorted by, cycled with
+/// [`Action::NextProcessSortColumn`]/[`Action::PreviousProcessSortColumn`]
+/// (btop's Left/Right), independent of [`ProcessesComponent::sort_reversed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum SortColumn {
+    Pid,
+    Name,
+    Command,
+    Threads,
+    User,
+    Memory,
+    #[default]
+    Cpu,
+}
+
+/// Cycling order for [`SortColumn::next`]/[`SortColumn::previous`],
+/// matching the table's own column order left to right.
+const SORT_COLUMN_ORDER: [SortColumn; 7] = [
+    SortColumn::Pid,
+    SortColumn::Name,
+    SortColumn::Command,
+    SortColumn::Threads,
+    SortColumn::User,
+    SortColumn::Memory,
+    SortColumn::Cpu,
+];
+
+impl SortColumn {
+    /// The column immediately after this one, wrapping past the last back to the first.
+    fn next(self) -> Self {
+        let index = SORT_COLUMN_ORDER.iter().position(|&c| c == self).unwrap();
+        SORT_COLUMN_ORDER[(index + 1) % SORT_COLUMN_ORDER.len()]
+    }
+
+    /// The column immediately before this one, wrapping past the first back to the last.
+    fn previous(self) -> Self {
+        let index = SORT_COLUMN_ORDER.iter().position(|&c| c == self).unwrap();
+        let len = SORT_COLUMN_ORDER.len();
+        SORT_COLUMN_ORDER[(index + len - 1) % len]
+    }
+
+    /// Lowercase label shown in the border's sort cycler, matching the
+    /// table's own column headers ("name" rather than btop's "program").
+    fn label(self) -> &'static str {
+        match self {
+            SortColumn::Pid => "pid",
+            SortColumn::Name => "name",
+            SortColumn::Command => "command",
+            SortColumn::Threads => "threads",
+            SortColumn::User => "user",
+            SortColumn::Memory => "memory",
+            SortColumn::Cpu => "cpu",
+        }
+    }
+}
 
 /// One process snapshot, as read from `/proc/<pid>` at a point in time.
 #[derive(Default, Clone, Debug)]
@@ -97,6 +153,24 @@ fn get_cmdline_as_string(process: &Process) -> String {
     }
 }
 
+/// Orders two processes by `column`, descending (biggest/first-in-alphabet
+/// last), matching btop's own descending-by-default convention;
+/// [`ProcessesComponent::sort_reversed`] flips the final result afterward.
+fn compare_processes(a: &BrtProcess, b: &BrtProcess, column: SortColumn) -> std::cmp::Ordering {
+    match column {
+        SortColumn::Pid => b.pid.cmp(&a.pid),
+        SortColumn::Name => b.program.cmp(&a.program),
+        SortColumn::Command => b.command.cmp(&a.command),
+        SortColumn::Threads => b.number_of_threads.cmp(&a.number_of_threads),
+        SortColumn::User => b.user.cmp(&a.user),
+        SortColumn::Memory => b.resident_memory.cmp(&a.resident_memory),
+        SortColumn::Cpu => b
+            .cpu
+            .partial_cmp(&a.cpu)
+            .unwrap_or(std::cmp::Ordering::Equal),
+    }
+}
+
 /// Computes one process's CPU usage, as a percentage, between two tick samples.
 ///
 /// `delta_ticks` only ever advances in whole kernel-tick units, but
@@ -162,9 +236,12 @@ pub struct ProcessesComponent {
     /// scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
     /// user changes it (--update-rate, or the +/- keys).
     scan_interval_ms: Option<Arc<AtomicU64>>,
-    /// Flips the CPU%-descending default sort to ascending; toggled by
-    /// [`Action::ToggleProcessSortOrder`].
+    /// Flips the current sort column's descending default to ascending;
+    /// toggled by [`Action::ToggleProcessSortOrder`].
     sort_reversed: bool,
+    /// Which field the list is currently sorted by; cycled by
+    /// [`Action::NextProcessSortColumn`]/[`Action::PreviousProcessSortColumn`].
+    sort_column: SortColumn,
     /// Whether this is the row currently picked up in move mode.
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
@@ -205,6 +282,21 @@ impl ProcessesComponent {
             history.pop_front();
         }
     }
+}
+
+/// The border's "reverse" toggle label (btop shows one next to its own
+/// sort cycler): its `r` hotkey in red like any other
+/// [`highlighted_key`], the rest in the same default style as the sort
+/// cycler text next to it, bolded while active — matching how btop bolds
+/// its own toggle buttons (e.g. "per-core") only when they're on.
+fn reverse_indicator(reversed: bool) -> Line<'static> {
+    let mut spans = highlighted_key("reverse");
+    if reversed {
+        for span in &mut spans {
+            span.style = span.style.add_modifier(Modifier::BOLD);
+        }
+    }
+    Line::from(spans).alignment(Alignment::Right)
 }
 
 /// Formats one process as a table row: pid, program, command, threads, user, memory, CPU sparkline, CPU%.
@@ -351,6 +443,8 @@ impl Component for ProcessesComponent {
                 }
             }
             Action::ToggleProcessSortOrder => self.sort_reversed = !self.sort_reversed,
+            Action::NextProcessSortColumn => self.sort_column = self.sort_column.next(),
+            Action::PreviousProcessSortColumn => self.sort_column = self.sort_column.previous(),
             Action::PickComponent(number) => self.is_picked = number == NUMBER,
             Action::ExitMoveMode => self.is_picked = false,
             Action::Update(since) => {
@@ -401,11 +495,7 @@ impl Component for ProcessesComponent {
                         self.cpu_history.retain(|pid, _| live_pids.contains(pid));
                         self.cpu_window_anchor
                             .retain(|pid, _| live_pids.contains(pid));
-                        processes.sort_by(|a, b| {
-                            b.cpu
-                                .partial_cmp(&a.cpu)
-                                .unwrap_or(std::cmp::Ordering::Equal)
-                        });
+                        processes.sort_by(|a, b| compare_processes(a, b, self.sort_column));
                         if self.sort_reversed {
                             processes.reverse();
                         }
@@ -465,6 +555,11 @@ impl Component for ProcessesComponent {
 
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "proc").alignment(Alignment::Left))
+            .title_top(reverse_indicator(self.sort_reversed))
+            .title_top(
+                Line::raw(format!(" ← {} → ", self.sort_column.label()))
+                    .alignment(Alignment::Right),
+            )
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
@@ -516,6 +611,131 @@ impl Component for ProcessesComponent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    #[test]
+    fn next_sort_column_cycles_through_every_column_in_order() {
+        assert_eq!(SortColumn::Pid.next(), SortColumn::Name);
+        assert_eq!(SortColumn::Name.next(), SortColumn::Command);
+        assert_eq!(SortColumn::Command.next(), SortColumn::Threads);
+        assert_eq!(SortColumn::Threads.next(), SortColumn::User);
+        assert_eq!(SortColumn::User.next(), SortColumn::Memory);
+        assert_eq!(SortColumn::Memory.next(), SortColumn::Cpu);
+    }
+
+    #[test]
+    fn next_sort_column_wraps_from_the_last_column_to_the_first() {
+        assert_eq!(SortColumn::Cpu.next(), SortColumn::Pid);
+    }
+
+    #[test]
+    fn previous_sort_column_wraps_from_the_first_column_to_the_last() {
+        assert_eq!(SortColumn::Pid.previous(), SortColumn::Cpu);
+    }
+
+    #[test]
+    fn previous_sort_column_undoes_next_sort_column() {
+        assert_eq!(SortColumn::Memory.next().previous(), SortColumn::Memory);
+    }
+
+    fn process(
+        pid: i32,
+        program: &str,
+        command: &str,
+        threads: i64,
+        user: &str,
+        memory: u64,
+        cpu: f64,
+    ) -> BrtProcess {
+        BrtProcess {
+            pid,
+            program: program.to_string(),
+            command: command.to_string(),
+            number_of_threads: threads,
+            user: user.to_string(),
+            resident_memory: memory,
+            cpu,
+            cpu_ticks: 0,
+        }
+    }
+
+    #[test]
+    fn compare_processes_by_pid_sorts_descending() {
+        let low = process(1, "a", "a", 1, "a", 1, 1.0);
+        let high = process(2, "a", "a", 1, "a", 1, 1.0);
+
+        assert_eq!(
+            compare_processes(&high, &low, SortColumn::Pid),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_name_sorts_descending() {
+        let a = process(1, "aaa", "x", 1, "x", 1, 1.0);
+        let b = process(2, "bbb", "x", 1, "x", 1, 1.0);
+
+        assert_eq!(
+            compare_processes(&b, &a, SortColumn::Name),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_command_sorts_descending() {
+        let a = process(1, "x", "aaa", 1, "x", 1, 1.0);
+        let b = process(2, "x", "bbb", 1, "x", 1, 1.0);
+
+        assert_eq!(
+            compare_processes(&b, &a, SortColumn::Command),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_threads_sorts_descending() {
+        let low = process(1, "x", "x", 1, "x", 1, 1.0);
+        let high = process(2, "x", "x", 9, "x", 1, 1.0);
+
+        assert_eq!(
+            compare_processes(&high, &low, SortColumn::Threads),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_user_sorts_descending() {
+        let a = process(1, "x", "x", 1, "aaa", 1, 1.0);
+        let b = process(2, "x", "x", 1, "bbb", 1, 1.0);
+
+        assert_eq!(
+            compare_processes(&b, &a, SortColumn::User),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_memory_sorts_descending() {
+        let low = process(1, "x", "x", 1, "x", 100, 1.0);
+        let high = process(2, "x", "x", 1, "x", 900, 1.0);
+
+        assert_eq!(
+            compare_processes(&high, &low, SortColumn::Memory),
+            std::cmp::Ordering::Less
+        );
+    }
+
+    #[test]
+    fn compare_processes_by_cpu_sorts_descending() {
+        let low = process(1, "x", "x", 1, "x", 1, 1.0);
+        let high = process(2, "x", "x", 1, "x", 1, 9.0);
+
+        assert_eq!(
+            compare_processes(&high, &low, SortColumn::Cpu),
+            std::cmp::Ordering::Less
+        );
+    }
 
     fn component_with_processes(count: usize, selected: usize) -> ProcessesComponent {
         let mut state = TableState::default();
@@ -591,6 +811,148 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    fn top_border_text(terminal: &Terminal<TestBackend>, width: u16) -> String {
+        (0..width)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect()
+    }
+
+    /// The cell (column) index of `needle`'s first character in `text`, not
+    /// `str::find`'s byte offset — the border mixes single-byte ASCII with
+    /// multi-byte glyphs (`⁴`, `←`, `→`), where byte and cell index diverge.
+    fn find_cell_index(text: &str, needle: &str) -> Option<u16> {
+        let chars: Vec<char> = text.chars().collect();
+        let needle: Vec<char> = needle.chars().collect();
+        chars
+            .windows(needle.len())
+            .position(|window| window == needle.as_slice())
+            .map(|i| i as u16)
+    }
+
+    #[test]
+    fn draw_shows_the_default_cpu_sort_in_the_top_right_of_the_border() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        assert!(top_border_text(&terminal, 40).contains("← cpu →"));
+    }
+
+    #[test]
+    fn draw_shows_the_cycled_sort_column_in_the_border() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        component.update(Action::PreviousProcessSortColumn).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        assert!(top_border_text(&terminal, 40).contains("← memory →"));
+    }
+
+    #[test]
+    fn draw_renders_the_reverse_labels_r_in_red_like_other_hotkeys() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let text = top_border_text(&terminal, 40);
+        let start =
+            find_cell_index(&text, "reverse").expect("reverse label should be in the border");
+        let cell = terminal.backend().buffer().cell((start, 0)).unwrap();
+        assert_eq!(cell.fg, Color::Red);
+        assert!(
+            !cell.modifier.contains(Modifier::BOLD),
+            "reverse should not be bold while sort_reversed is false"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_reverse_label_bold_once_sort_is_reversed() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        component.update(Action::ToggleProcessSortOrder).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let text = top_border_text(&terminal, 40);
+        let start =
+            find_cell_index(&text, "reverse").expect("reverse label should be in the border");
+        let cell = terminal.backend().buffer().cell((start, 0)).unwrap();
+        assert!(cell.modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn draw_renders_reverses_rest_in_the_same_style_as_the_sort_cycler() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let text = top_border_text(&terminal, 40);
+        let r = find_cell_index(&text, "reverse").expect("reverse label should be in the border");
+        let cpu = find_cell_index(&text, "cpu").expect("the sort cycler should be in the border");
+        let rest_of_reverse = terminal.backend().buffer().cell((r + 1, 0)).unwrap();
+        let cpu_cell = terminal.backend().buffer().cell((cpu, 0)).unwrap();
+        assert_eq!(rest_of_reverse.fg, cpu_cell.fg);
+    }
+
+    #[test]
+    fn draw_pads_the_sort_cycler_with_a_space_before_and_after_the_arrows() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let text = top_border_text(&terminal, 40);
+        let chars: Vec<char> = text.chars().collect();
+        let left =
+            find_cell_index(&text, "←").expect("left arrow should be in the border") as usize;
+        let right =
+            find_cell_index(&text, "→").expect("right arrow should be in the border") as usize;
+        assert_eq!(
+            chars[left - 1],
+            ' ',
+            "expected a space before the left arrow"
+        );
+        assert_eq!(
+            chars[right + 1],
+            ' ',
+            "expected a space after the right arrow"
+        );
     }
 
     #[test]
@@ -818,6 +1180,41 @@ mod tests {
 
         let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
         assert_eq!(pids, vec![1, 2, 3], "toggled sort should be CPU% ascending");
+    }
+
+    #[test]
+    fn cycling_to_the_memory_column_sorts_by_memory_descending() {
+        let (tx, rx) = std_mpsc::channel();
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            ..Default::default()
+        };
+        // Cpu -> Pid -> Name -> Command -> Threads -> User -> Memory.
+        for _ in 0..6 {
+            component.update(Action::NextProcessSortColumn).unwrap();
+        }
+        assert_eq!(component.sort_column, SortColumn::Memory);
+
+        tx.send(vec![
+            process(1, "a", "a", 1, "a", 100, 1.0),
+            process(2, "a", "a", 1, "a", 900, 1.0),
+            process(3, "a", "a", 1, "a", 500, 1.0),
+        ])
+        .unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![2, 3, 1]);
+    }
+
+    #[test]
+    fn previous_process_sort_column_cycles_backward() {
+        let mut component = ProcessesComponent::default();
+        assert_eq!(component.sort_column, SortColumn::Cpu);
+
+        component.update(Action::PreviousProcessSortColumn).unwrap();
+
+        assert_eq!(component.sort_column, SortColumn::Memory);
     }
 
     #[test]

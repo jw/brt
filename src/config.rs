@@ -632,6 +632,21 @@ mod tests {
     }
 
     #[test]
+    fn the_built_in_config_binds_left_and_right_to_cycling_the_sort_column() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        let home_keys = c.keybindings.get(&Mode::Home).unwrap();
+        assert_eq!(
+            home_keys.get(&parse_key_sequence("<left>").unwrap_or_default()),
+            Some(&Action::PreviousProcessSortColumn)
+        );
+        assert_eq!(
+            home_keys.get(&parse_key_sequence("<right>").unwrap_or_default()),
+            Some(&Action::NextProcessSortColumn)
+        );
+    }
+
+    #[test]
     fn the_built_in_config_binds_the_m_key_to_entering_move_mode() {
         use_isolated_config_dir();
         let c = Config::new().unwrap();

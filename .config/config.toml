@@ -22,6 +22,8 @@ move_highlight_color = "yellow"
 "<3>" = { ToggleComponent = 3 }
 "<4>" = { ToggleComponent = 4 }
 "<r>" = "ToggleProcessSortOrder"
+"<left>" = "PreviousProcessSortColumn"
+"<right>" = "NextProcessSortColumn"
 "<->" = "DecreaseUpdateInterval"
 "<+>" = "IncreaseUpdateInterval"
 "<m>" = "EnterMoveMode"
