@@ -23,16 +23,16 @@ fn positive_finite(raw: &str) -> Result<f64, String> {
 #[derive(Parser, Debug)]
 #[command(author, version = version(), about)]
 pub struct Cli {
-    /// Tick rate, i.e. number of ticks per second
+    /// Tick rate, i.e. number of ticks per second (0.001 to 10000)
     #[arg(short, long, value_name = "FLOAT", default_value_t = 1.0, value_parser = positive_finite)]
     pub tick_rate: f64,
 
-    /// Frame rate, i.e. number of frames per second
+    /// Frame rate, i.e. number of frames per second (0.001 to 10000)
     #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0, value_parser = positive_finite)]
     pub frame_rate: f64,
 
-    /// Update rate, i.e. number of data refreshes per second
-    /// [default: from `update_ms` in the config]
+    /// Update rate, i.e. number of data refreshes per second (0.001 to
+    /// 10000) [default: from `update_ms` in the config]
     #[arg(short, long, value_name = "FLOAT", value_parser = positive_finite)]
     pub update_rate: Option<f64>,
 }
@@ -54,6 +54,7 @@ pub fn version() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn default_tick_rate_lets_the_key_combo_buffer_time_out_within_a_second() {
@@ -118,5 +119,22 @@ mod tests {
     #[test]
     fn update_rate_of_zero_is_rejected_instead_of_crashing_later() {
         assert!(Cli::try_parse_from(["brt", "--update-rate", "0"]).is_err());
+    }
+
+    #[test]
+    fn help_text_documents_the_accepted_rate_range_for_every_rate_flag() {
+        let help = Cli::command().render_long_help().to_string();
+        let blocks: Vec<&str> = help.split("\n\n").collect();
+
+        for flag in ["--tick-rate", "--frame-rate", "--update-rate"] {
+            let block = blocks
+                .iter()
+                .find(|block| block.contains(flag))
+                .unwrap_or_else(|| panic!("no help block found for {flag}"));
+            assert!(
+                block.contains(&MIN_RATE.to_string()) && block.contains(&MAX_RATE.to_string()),
+                "expected {flag}'s help to document the accepted range ({MIN_RATE} to {MAX_RATE}), got {block:?}"
+            );
+        }
     }
 }
