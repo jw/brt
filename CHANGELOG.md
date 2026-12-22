@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 — 2026-12-22
+
+- 🐛 stop move mode from picking up a hidden row
+- ✨ let movable rows flex-fill the window when siblings are hidden
+- ✨ gray out Move in the menu bar while the about screen is shown
+- ✨ add a btop-style process sort-column cycler and visible reverse toggle
+- 📝 document the accepted tick/frame/update rate range in --help
+- ✨ show the brt logo and version when every row is hidden
+- ✅ add no_table_visible helper for the all-rows-hidden state
+- 🐛 bound tick/frame/update rate to 0.001..=10000 instead of Duration edge cases
+- ➕ add brt braille logo asset
+
 ## 0.9.1 — 2026-12-22
 
 - ⬆️ Bump the cargo group across 1 directory with 8 updates
