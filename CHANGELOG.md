@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 — 2026-12-22
+
+- ⬆️ Bump the cargo group across 1 directory with 8 updates
+
 ## 0.9.0 — 2026-12-22
 
 - 🐛 fix CI lint failures blocking the release (ambiguous doc link, typo)
