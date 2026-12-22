@@ -225,7 +225,11 @@ impl App {
                         warn!("Failed to save component_order to brt.toml: {err}");
                     }
                 }
-                Action::PickComponent(number) => self.moving = Some(number),
+                Action::PickComponent(number) => {
+                    if !self.hidden_components.contains(&number) {
+                        self.moving = Some(number);
+                    }
+                }
                 Action::MoveComponentUp => {
                     if let Some(number) = self.moving {
                         shift_component(&mut self.component_order, number, -1);
@@ -694,6 +698,18 @@ mod tests {
         app.handle_actions(&mut tui).unwrap();
 
         assert_eq!(app.mode, Mode::Home);
+        assert_eq!(app.moving, None);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_pick_component_ignores_a_hidden_row() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::ToggleComponent(3)).unwrap();
+        app.action_tx.send(Action::PickComponent(3)).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
         assert_eq!(app.moving, None);
     }
 

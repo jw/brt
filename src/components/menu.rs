@@ -32,7 +32,11 @@ impl Component for MenuBar {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::EnterMoveMode => self.move_hint = MoveHint::Picking,
-            Action::PickComponent(number) => self.move_hint = MoveHint::Moving(number),
+            Action::PickComponent(number) => {
+                if !self.hidden_components.contains(&number) {
+                    self.move_hint = MoveHint::Moving(number);
+                }
+            }
             Action::ExitMoveMode => self.move_hint = MoveHint::Hidden,
             Action::ToggleComponent(number) if !self.hidden_components.remove(&number) => {
                 self.hidden_components.insert(number);
@@ -43,7 +47,7 @@ impl Component for MenuBar {
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let line = match move_hint_text(self.move_hint) {
+        let line = match move_hint_text(self.move_hint, &self.hidden_components) {
             Some(hint) => Line::raw(hint),
             None => menu_line(no_table_visible(&self.hidden_components)),
         };
@@ -74,10 +78,21 @@ fn menu_line(move_disabled: bool) -> Line<'static> {
 }
 
 /// The hint text for the current `MoveHint`, or `None` when hidden.
-fn move_hint_text(hint: MoveHint) -> Option<String> {
+/// `Picking` only lists rows not in `hidden` — there's nothing to pick
+/// up and move for a row that isn't shown.
+fn move_hint_text(hint: MoveHint, hidden: &HashSet<u8>) -> Option<String> {
     match hint {
         MoveHint::Hidden => None,
-        MoveHint::Picking => Some("move: [1-4] pick a row · m/esc cancel".to_string()),
+        MoveHint::Picking => {
+            let visible: Vec<String> = (1..=4)
+                .filter(|n| !hidden.contains(n))
+                .map(|n| n.to_string())
+                .collect();
+            Some(format!(
+                "move: [{}] pick a row · m/esc cancel",
+                visible.join(", ")
+            ))
+        }
         MoveHint::Moving(number) => Some(format!("move {number}: ↑↓ reorder · m/esc done")),
     }
 }
@@ -115,6 +130,17 @@ mod tests {
     }
 
     #[test]
+    fn picking_a_hidden_component_is_ignored() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::ToggleComponent(3)).unwrap();
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        menu.update(Action::PickComponent(3)).unwrap();
+
+        assert_eq!(menu.move_hint, MoveHint::Picking);
+    }
+
+    #[test]
     fn exiting_move_mode_hides_the_hint_again() {
         let mut menu = MenuBar::default();
         menu.update(Action::EnterMoveMode).unwrap();
@@ -142,6 +168,26 @@ mod tests {
         assert!(
             rendered.starts_with("move 2: ↑↓ reorder · m/esc done"),
             "expected the move hint at the start of the row, got {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_picking_hint_listing_only_visible_components() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::ToggleComponent(3)).unwrap();
+        menu.update(Action::EnterMoveMode).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..60)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("move: [1, 2, 4] pick a row · m/esc cancel"),
+            "expected only the visible rows listed, got {rendered:?}"
         );
     }
 
