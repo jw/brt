@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-22
+
+- 🐛 fix CI lint failures blocking the release (ambiguous doc link, typo)
+- 📝 update README with a new screenshot
+- 🐛 reject a tick/frame/update rate too small for Duration to represent
+- 🐛 fix parse_style's split_at panic on Unicode that shrinks when lowercased
+- 📝 add AGENTS.md consolidating jj, rust-pre-commit, and tdd skills
+- ♻️ rewrite parse_color on the parse-style crate, switching to rich-style color syntax
+- ➕ add the parse-style crate
+
 ## 0.8.0 — 2026-12-17
 
 - 📝 document the menu bar and the debug panel's fps line
