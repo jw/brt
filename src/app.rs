@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
+use crate::components::about::AboutComponent;
 use crate::components::cpu::CpuComponent;
 use crate::components::debug::DebugPanel;
 use crate::components::disk::DiskComponent;
@@ -44,6 +45,9 @@ pub struct App {
     processes: ProcessesComponent,
     debug: DebugPanel<'static>,
     menu: MenuBar,
+    /// Shown in place of the table once every movable row is hidden; see
+    /// `no_table_visible`.
+    about: AboutComponent,
     /// Numbers (from each component's title, e.g. `2` for "²mem") currently
     /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
     hidden_components: HashSet<u8>,
@@ -85,6 +89,7 @@ impl App {
             processes: ProcessesComponent::default(),
             debug: DebugPanel::default(),
             menu: MenuBar::default(),
+            about: AboutComponent,
             hidden_components: HashSet::new(),
             component_order: config.config.component_order.clone(),
             moving: None,
@@ -285,7 +290,19 @@ impl App {
                 5,
                 0,
             ];
+            // With no table row left to show, hand its slot's whole space to
+            // the about screen instead of leaving it collapsed to zero (see
+            // `no_table_visible`'s doc comment for why that would otherwise
+            // strand the menu bar near the top of the screen).
+            let no_table = no_table_visible(&self.hidden_components);
             let sizes: [RowSize; 6] = order.map(|number| {
+                if no_table && number == order[0] {
+                    return RowSize {
+                        min: 0,
+                        max: None,
+                        percent: 1,
+                    };
+                }
                 let natural = match number {
                     1 => self.cpu.row_size(),
                     2 => self.mem.row_size(),
@@ -300,6 +317,12 @@ impl App {
             let areas = layout_rows(frame.area(), sizes);
             for (slot, area) in areas.into_iter().enumerate() {
                 let number = order[slot];
+                if no_table && number == order[0] {
+                    if let Err(err) = self.about.draw(frame, area) {
+                        let _ = action_tx.send(Action::Error(format!("Failed to draw: {err:?}")));
+                    }
+                    continue;
+                }
                 if self.hidden_components.contains(&number) {
                     continue;
                 }
@@ -622,6 +645,26 @@ mod tests {
         app.handle_actions(&mut tui).unwrap();
 
         assert!(!app.hidden_components.contains(&1));
+    }
+
+    #[tokio::test]
+    async fn toggling_off_all_4_rows_one_at_a_time_only_flips_no_table_visible_on_the_last_one() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+
+        for number in [1, 2, 3] {
+            app.action_tx.send(Action::ToggleComponent(number)).unwrap();
+            app.handle_actions(&mut tui).unwrap();
+            assert!(!no_table_visible(&app.hidden_components));
+        }
+
+        app.action_tx.send(Action::ToggleComponent(4)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert!(no_table_visible(&app.hidden_components));
+
+        app.action_tx.send(Action::ToggleComponent(2)).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert!(!no_table_visible(&app.hidden_components));
     }
 
     #[tokio::test]

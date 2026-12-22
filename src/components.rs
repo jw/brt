@@ -10,6 +10,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{action::Action, config::Config, tui::Event};
 
+pub mod about;
 pub mod battery;
 pub mod cpu;
 pub mod debug;
