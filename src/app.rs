@@ -974,4 +974,79 @@ mod tests {
             "the uncapped row should absorb what the capped one gave up"
         );
     }
+
+    #[test]
+    fn a_lone_visible_stat_panel_fills_the_rest_of_the_window() {
+        use crate::components::STAT_PANEL_FLEX_WEIGHT;
+
+        let area = Rect::new(0, 0, 80, 20);
+        let hidden = RowSize {
+            min: 0,
+            max: Some(0),
+            percent: 0,
+        };
+        let sizes = [
+            RowSize {
+                min: 5,
+                max: None,
+                percent: STAT_PANEL_FLEX_WEIGHT,
+            }, // cpu, the only visible row
+            hidden, // mem
+            hidden, // disk
+            hidden, // processes
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            }, // menu bar
+        ];
+
+        let areas = layout_rows(area, sizes);
+
+        assert_eq!(
+            areas[0].height, 19,
+            "cpu should fill everything but the menu bar"
+        );
+        assert_eq!(areas[4].height, 1, "the menu bar stays its fixed 1 line");
+    }
+
+    #[test]
+    fn two_visible_stat_panels_split_the_rest_of_the_window_evenly() {
+        use crate::components::STAT_PANEL_FLEX_WEIGHT;
+
+        let area = Rect::new(0, 0, 80, 21);
+        let hidden = RowSize {
+            min: 0,
+            max: Some(0),
+            percent: 0,
+        };
+        let stat_panel = RowSize {
+            min: 5,
+            max: None,
+            percent: STAT_PANEL_FLEX_WEIGHT,
+        };
+        let sizes = [
+            stat_panel, // cpu
+            stat_panel, // mem
+            hidden,     // disk
+            hidden,     // processes
+            RowSize {
+                min: 1,
+                max: Some(1),
+                percent: 0,
+            }, // menu bar
+        ];
+
+        let areas = layout_rows(area, sizes);
+
+        assert_eq!(
+            areas[0].height, 10,
+            "cpu's even half of the leftover 20 rows"
+        );
+        assert_eq!(
+            areas[1].height, 10,
+            "mem's even half of the leftover 20 rows"
+        );
+        assert_eq!(areas[4].height, 1, "the menu bar stays its fixed 1 line");
+    }
 }

@@ -1,0 +1,118 @@
+# CLAUDE.md
+
+Instructions for AI agents working on this repo. Consolidates the `jj`, `rust-pre-commit`, and `tdd` skills.
+
+## Version Control: jj (Jujutsu)
+
+This repo uses jj colocated with git (`.jj/` alongside `.git/`). Use jj for all history operations; do not run mutating `git` commands (commit, rebase, checkout, reset, stash).
+
+### House rules
+- **Short changesets.** Each change does one thing. If a change mixes concerns, `jj split` it.
+- **One-line descriptions, always.** Single line via `-m`. No body, no trailers, no co-authors, no AI attribution.
+- **Gitmoji-prefixed.** Every description starts with a unicode gitmoji character matching the change's intent (see CONTRIBUTING.md and https://gitmoji.dev/).
+- **Two long-lived bookmarks: `main` and `nightly`.** New work starts from and lands on `nightly`. Never move or push `main` without explicit user request.
+
+### Everyday commands
+| Goal | Command |
+|---|---|
+| Status / diff | `jj st`, `jj diff` |
+| History | `jj log`, `jj log -r 'nightly::@'` |
+| Describe current change | `jj describe -m "✨ one line"` |
+| Finish change, start next | `jj commit -m "✨ one line"` |
+| Start new change on top | `jj new <rev>` |
+| Squash into parent | `jj squash` |
+| Split a change | `jj split -m "✨ one line" <paths>` |
+| Undo | `jj undo` |
+
+### Flow
+1. `jj git fetch`, then `jj new nightly`.
+2. Make one small change; `jj commit -m "✨ one line"`. Repeat.
+3. Clean up: `jj squash`, `jj absorb`, `jj split` so each change stays short.
+4. Advance nightly: `jj bookmark set nightly -r @-`, then `jj git push --bookmark nightly` (only with user go-ahead).
+
+### Safety
+- Never use `git reset`, `git checkout`, `git stash` in a jj repo.
+- Never push, and never move `main`, without the user's go-ahead.
+- Before multi-step rewrites, note `jj op log -n 1` so it can be restored.
+
+## Pre-commit Checks (Rust)
+
+jj does not run git hooks. Run these checks explicitly before describing a changeset or pushing.
+
+### Format
+```sh
+cargo fmt --all
+cargo fmt --all -- --check   # must be clean
+```
+
+### Lint
+```sh
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+Fix warnings properly. Use `#[allow(...)]` only with a short justification comment.
+
+### Project tasks
+This repo uses `cargo make`. Run the full CI suite:
+```sh
+cargo make ci
+```
+Individual tasks: `cargo make lint-format`, `cargo make lint-typos`, `cargo make lint-docs`, `cargo make clippy`, `cargo make check`, `cargo make test`.
+
+## Test-Driven Development (TDD)
+
+Work in strict red → green → refactor cycles. One behaviour per cycle. Never write production code that no failing test asks for.
+
+### Before the first cycle
+- Run the existing suite once: `cargo make test` (or `cargo test`). Know the baseline.
+- Break the request into behaviours, smallest first: happy path → edge cases → errors.
+
+### The cycle
+1. **Red.** Write exactly one test for the next behaviour. Name it after the behaviour. Run it; confirm it fails for the expected reason.
+2. **Green.** Write the minimum production code to pass. Run the test, then the full suite.
+3. **Refactor.** With everything green, clean up duplication. No behaviour changes. Run the suite after each step.
+4. One short changeset per finished cycle: `jj commit -m "✅ one line"`.
+
+### Rules
+- Never edit, weaken, skip, or delete a test to make it pass.
+- Never add `#[ignore]` or `.skip` without the user's go-ahead.
+- Keep tests fast and deterministic: no real network, clock, or randomness.
+- Test through public behaviour, not private internals.
+- For a bug: first write a test that reproduces it and fails, then fix.
+- Rust specifics: unit tests in `#[cfg(test)] mod tests` next to the code; async with `#[tokio::test]`; assert error variants with `matches!`.
+
+### Test layout in this repo
+Unit tests live inline in each source file's `#[cfg(test)] mod tests`. Key test files: `app.rs` (34 tests), `config.rs` (30), `components/processes.rs` (24), `components/cpu.rs` (23).
+
+## Commit Message Convention
+
+See CONTRIBUTING.md. Single line: gitmoji character + short description. No body, no trailers.
+
+## Architecture: Row Layout
+
+`App::render` (`src/app.rs`) always lays out its rows (the 4 movable
+panels, the debug panel, the menu bar) to use the *complete* terminal
+window, with the menu bar always the last line — never leave unused
+vertical space, and never strand the menu bar mid-screen.
+
+Each row is sized by its own `Component::row_size() -> RowSize`
+(`min`, `max: Option<u16>`, `percent`), combined by `layout_rows`. A
+**movable row must never pin `max` to the same fixed value as `min`** —
+that disables growth and, if its sibling rows are later hidden, leaves
+dead space below it instead of filling the window. Instead:
+- Compute `min` as today: the row's own natural/minimum content height.
+- Set `max: None` and a non-zero `percent` (reuse
+  `components::STAT_PANEL_FLEX_WEIGHT` unless there's a specific reason
+  for a different weight, the way `ProcessesComponent` uses a much
+  larger one so the process list keeps claiming most of the leftover
+  space whenever it's visible).
+
+With every movable row flexible this way, `layout_rows`'s existing
+clamp-and-reflow pass naturally makes a lone visible row fill the whole
+window, and multiple visible rows of equal weight split whatever's left
+evenly (subject to each one's own `min` as a floor) — see
+`src/app.rs`'s `a_lone_visible_stat_panel_fills_the_rest_of_the_window`
+and `two_visible_stat_panels_split_the_rest_of_the_window_evenly` tests.
+
+## Architecture Decision Records
+
+Non-obvious architectural decisions are recorded under `docs/adr/`, managed with `pyadr` (run via `uvx`). See DEVELOPMENT.md for the workflow.

@@ -7,6 +7,7 @@
 * [0002 - Give every `Component` trait method a default no-op implementation](0002-give-every-component-trait-method-a-default-no-op-implementation.md)
 * [0003 - Use cargo-llvm-cov for test coverage](0003-use-cargo-llvm-cov-for-test-coverage.md)
 * [0004 - Classify release bumps with cargo-semantic-release](0004-classify-release-bumps-with-cargo-semantic-release.md): accepted — re-applied, pinned to the `2.0.0-rc.1` prerelease
+* [0005 - Give every movable row a flexible weighted row_size instead of a fixed max](0005-give-every-movable-row-a-flexible-weighted-row-size-instead-of-a-fixed-max.md)
 
 ## Rejected Records
 

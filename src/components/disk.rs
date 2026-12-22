@@ -2,7 +2,7 @@
 //! disk showing used/total space and percentage.
 
 use super::graph::block_bar;
-use super::{border_color, numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
 use crate::config::Config;
 use color_eyre::Result;
@@ -142,7 +142,10 @@ impl Component for DiskComponent {
         Ok(())
     }
 
-    /// Fixed height: one content line per visible disk (at least 1) plus borders, never flexible.
+    /// Natural minimum height: one content line per visible disk (at
+    /// least 1) plus borders. Flexible beyond that (see
+    /// [`STAT_PANEL_FLEX_WEIGHT`]) so this panel can grow to fill the
+    /// window whenever sibling rows are hidden.
     fn row_size(&self) -> RowSize {
         let height = self
             .disks
@@ -153,8 +156,8 @@ impl Component for DiskComponent {
             + 2;
         RowSize {
             min: height,
-            max: Some(height),
-            percent: 0,
+            max: None,
+            percent: STAT_PANEL_FLEX_WEIGHT,
         }
     }
 }
@@ -162,6 +165,17 @@ impl Component for DiskComponent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_size_is_flexible_beyond_its_natural_minimum() {
+        let component = DiskComponent::default();
+
+        let size = component.row_size();
+
+        assert_eq!(size.min, 3); // at least 1 disk row + 2 borders
+        assert_eq!(size.max, None);
+        assert_eq!(size.percent, STAT_PANEL_FLEX_WEIGHT);
+    }
 
     #[test]
     fn disk_percentage_is_zero_when_total_is_zero() {

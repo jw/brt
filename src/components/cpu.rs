@@ -6,7 +6,7 @@
 
 use super::battery::BatteryComponent;
 use super::graph::block_bar;
-use super::{border_color, numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
 use crate::config::Config;
 use chrono::{DateTime, Local};
@@ -433,10 +433,13 @@ impl Component for CpuComponent<'_> {
         Ok(())
     }
 
-    /// Fixed height: summary line + per-core rows (tiered column layout,
-    /// at least 1 row even before the first sample) + load-average line +
-    /// borders, computed from the component's own data, not terminal
-    /// width, the same way `disk.rs` sizes itself from its disk count.
+    /// Natural minimum height: summary line + per-core rows (tiered
+    /// column layout, at least 1 row even before the first sample) +
+    /// load-average line + borders, computed from the component's own
+    /// data, not terminal width, the same way `disk.rs` sizes itself
+    /// from its disk count. Flexible beyond that (see
+    /// [`STAT_PANEL_FLEX_WEIGHT`]) so this panel can grow to fill the
+    /// window whenever sibling rows are hidden.
     fn row_size(&self) -> RowSize {
         let cores = self.per_core_percentage.len().max(1);
         let columns = column_count(cores);
@@ -444,8 +447,8 @@ impl Component for CpuComponent<'_> {
         let height = 1 + core_rows + 1 + 2;
         RowSize {
             min: height,
-            max: Some(height),
-            percent: 0,
+            max: None,
+            percent: STAT_PANEL_FLEX_WEIGHT,
         }
     }
 }
@@ -571,7 +574,8 @@ mod tests {
 
         // 1 summary + 8 core rows (1 column, ≤8 cores) + 1 load avg + 2 borders.
         assert_eq!(size.min, 12);
-        assert_eq!(size.max, Some(12));
+        assert_eq!(size.max, None);
+        assert_eq!(size.percent, STAT_PANEL_FLEX_WEIGHT);
     }
 
     #[test]

@@ -24,6 +24,19 @@ pub mod processes;
 /// Digits as Unicode superscript characters, index == digit (`SUPERSCRIPT_DIGITS[1] == '¹'`).
 const SUPERSCRIPT_DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
+/// Weight a movable stat panel (cpu/mem/disk) claims any leftover
+/// vertical space with, once every currently-hidden row has dropped out
+/// of the flexible pool (`effective_row_size` in `app.rs` forces a
+/// hidden row to `percent: 0`). Equal across all three, so two or three
+/// visible stat panels split whatever's left evenly.
+/// [`crate::components::processes::ProcessesComponent`]'s own much
+/// larger weight means the process list still claims nearly all of it
+/// whenever it's visible too, same as today. A movable row's
+/// `row_size()` must pair this with `max: None` — pinning `max` to the
+/// same fixed value as `min` silently breaks "always fill the window,
+/// menu bar last" whenever sibling rows are hidden.
+pub const STAT_PANEL_FLEX_WEIGHT: u16 = 1;
+
 /// A bordered component's border color: its configured move-mode
 /// highlight (falling back to yellow if unconfigured, e.g. a component
 /// never registered with `Config`) when it's the row currently picked up

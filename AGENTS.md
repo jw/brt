@@ -87,6 +87,32 @@ Unit tests live inline in each source file's `#[cfg(test)] mod tests`. Key test 
 
 See CONTRIBUTING.md. Single line: gitmoji character + short description. No body, no trailers.
 
+## Architecture: Row Layout
+
+`App::render` (`src/app.rs`) always lays out its rows (the 4 movable
+panels, the debug panel, the menu bar) to use the *complete* terminal
+window, with the menu bar always the last line — never leave unused
+vertical space, and never strand the menu bar mid-screen.
+
+Each row is sized by its own `Component::row_size() -> RowSize`
+(`min`, `max: Option<u16>`, `percent`), combined by `layout_rows`. A
+**movable row must never pin `max` to the same fixed value as `min`** —
+that disables growth and, if its sibling rows are later hidden, leaves
+dead space below it instead of filling the window. Instead:
+- Compute `min` as today: the row's own natural/minimum content height.
+- Set `max: None` and a non-zero `percent` (reuse
+  `components::STAT_PANEL_FLEX_WEIGHT` unless there's a specific reason
+  for a different weight, the way `ProcessesComponent` uses a much
+  larger one so the process list keeps claiming most of the leftover
+  space whenever it's visible).
+
+With every movable row flexible this way, `layout_rows`'s existing
+clamp-and-reflow pass naturally makes a lone visible row fill the whole
+window, and multiple visible rows of equal weight split whatever's left
+evenly (subject to each one's own `min` as a floor) — see
+`src/app.rs`'s `a_lone_visible_stat_panel_fills_the_rest_of_the_window`
+and `two_visible_stat_panels_split_the_rest_of_the_window_evenly` tests.
+
 ## Architecture Decision Records
 
 Non-obvious architectural decisions are recorded under `docs/adr/`, managed with `pyadr` (run via `uvx`). See DEVELOPMENT.md for the workflow.

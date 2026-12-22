@@ -2,7 +2,7 @@
 //! Cached/Free, each (besides Total) as a bar + humansize value + percentage.
 
 use super::graph::block_bar;
-use super::{border_color, numbered_title, Component, RowSize};
+use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
 use crate::config::Config;
 use color_eyre::Result;
@@ -164,12 +164,14 @@ impl Component for MemComponent {
         Ok(())
     }
 
-    /// Fixed height: title + 4 stat lines + borders, never flexible.
+    /// Natural minimum height: title + 4 stat lines + borders. Flexible
+    /// beyond that (see [`STAT_PANEL_FLEX_WEIGHT`]) so this panel can
+    /// grow to fill the window whenever sibling rows are hidden.
     fn row_size(&self) -> RowSize {
         RowSize {
             min: MEM_PANEL_HEIGHT,
-            max: Some(MEM_PANEL_HEIGHT),
-            percent: 0,
+            max: None,
+            percent: STAT_PANEL_FLEX_WEIGHT,
         }
     }
 }
@@ -178,6 +180,17 @@ impl Component for MemComponent {
 mod tests {
     use super::*;
     use crate::config::{AppConfig, Config};
+
+    #[test]
+    fn row_size_is_flexible_beyond_its_natural_minimum() {
+        let component = MemComponent::default();
+
+        let size = component.row_size();
+
+        assert_eq!(size.min, MEM_PANEL_HEIGHT);
+        assert_eq!(size.max, None);
+        assert_eq!(size.percent, STAT_PANEL_FLEX_WEIGHT);
+    }
 
     #[test]
     fn compute_stats_derives_used_as_total_minus_available() {
