@@ -27,6 +27,12 @@ move_highlight_color = "yellow"
 "<->" = "DecreaseUpdateInterval"
 "<+>" = "IncreaseUpdateInterval"
 "<m>" = "EnterMoveMode"
+"<f>" = "EnterFilterMode"
+
+[keybindings.filter]
+"<esc>" = "CancelFilter"
+"<enter>" = "ConfirmFilter"
+"<backspace>" = "FilterBackspace"
 
 [keybindings.move]
 "<1>" = { PickComponent = 1 }

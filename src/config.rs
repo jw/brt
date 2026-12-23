@@ -661,6 +661,39 @@ mod tests {
     }
 
     #[test]
+    fn the_built_in_config_binds_the_f_key_to_entering_filter_mode() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        assert_eq!(
+            c.keybindings
+                .get(&Mode::Home)
+                .unwrap()
+                .get(&parse_key_sequence("<f>").unwrap_or_default())
+                .unwrap(),
+            &Action::EnterFilterMode
+        );
+    }
+
+    #[test]
+    fn the_built_in_config_binds_filter_mode_keys() {
+        use_isolated_config_dir();
+        let c = Config::new().unwrap();
+        let filter_keys = c.keybindings.get(&Mode::Filter).unwrap();
+        assert_eq!(
+            filter_keys.get(&parse_key_sequence("<esc>").unwrap_or_default()),
+            Some(&Action::CancelFilter)
+        );
+        assert_eq!(
+            filter_keys.get(&parse_key_sequence("<enter>").unwrap_or_default()),
+            Some(&Action::ConfirmFilter)
+        );
+        assert_eq!(
+            filter_keys.get(&parse_key_sequence("<backspace>").unwrap_or_default()),
+            Some(&Action::FilterBackspace)
+        );
+    }
+
+    #[test]
     fn the_built_in_config_binds_move_mode_keys() {
         use_isolated_config_dir();
         let c = Config::new().unwrap();

@@ -1,5 +1,5 @@
 use color_eyre::Result;
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -73,6 +73,9 @@ pub enum Mode {
     Home,
     /// Reordering the numbered rows with their number keys and `↑`/`↓`.
     Move,
+    /// Editing the process list's filter text (see `handle_key_event`'s
+    /// raw-character bypass).
+    Filter,
 }
 
 impl App {
@@ -169,6 +172,24 @@ impl App {
     fn handle_key_event(&mut self, key: KeyEvent) -> Result<()> {
         info!("key event: {:?}", key);
         let action_tx = self.action_tx.clone();
+        // While editing the filter, a plain character types itself into
+        // the filter text instead of triggering its usual Home-mode
+        // shortcut; this bypasses the keymap entirely (so it doesn't
+        // depend on `[keybindings.filter]` leaving the key unbound). A
+        // Ctrl/Alt-modified key still falls through to the normal keymap
+        // lookup below, same as every other mode.
+        if self.mode == Mode::Filter {
+            if let KeyCode::Char(c) = key.code {
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                {
+                    info!("Got filter input: {c:?}");
+                    action_tx.send(Action::FilterInput(c))?;
+                    return Ok(());
+                }
+            }
+        }
         let Some(keymap) = self.config.keybindings.get(&self.mode) else {
             info!("No keybindings found");
             return Ok(());
@@ -217,6 +238,8 @@ impl App {
                     self.mode = Mode::Move;
                     self.moving = None;
                 }
+                Action::EnterFilterMode => self.mode = Mode::Filter,
+                Action::ConfirmFilter | Action::CancelFilter => self.mode = Mode::Home,
                 Action::ExitMoveMode => {
                     self.mode = Mode::Home;
                     self.moving = None;
@@ -432,8 +455,6 @@ fn layout_rows<const N: usize>(area: Rect, sizes: [RowSize; N]) -> [Rect; N] {
 #[cfg(test)]
 mod tests {
     use std::{collections::HashMap, time::Duration};
-
-    use crossterm::event::{KeyCode, KeyModifiers};
 
     use crate::config::KeyBindings;
 
@@ -699,6 +720,72 @@ mod tests {
 
         assert_eq!(app.mode, Mode::Home);
         assert_eq!(app.moving, None);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_enter_filter_mode_switches_to_filter_mode() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterFilterMode).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Filter);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_confirm_filter_switches_back_to_home() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterFilterMode).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        app.action_tx.send(Action::ConfirmFilter).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Home);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_cancel_filter_switches_back_to_home() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterFilterMode).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        app.action_tx.send(Action::CancelFilter).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Home);
+    }
+
+    #[test]
+    fn handle_key_event_sends_filter_input_for_a_plain_char_key_in_filter_mode() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        app.mode = Mode::Filter;
+        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::empty());
+
+        app.handle_key_event(key).unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::FilterInput('x')]);
+        assert!(
+            app.last_tick_key_events.is_empty(),
+            "a plain char in filter mode should bypass multi-key accumulation entirely"
+        );
+    }
+
+    #[test]
+    fn handle_key_event_does_not_bypass_a_ctrl_modified_key_in_filter_mode() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        app.mode = Mode::Filter;
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+
+        app.handle_key_event(key).unwrap();
+
+        assert!(
+            drain_actions(&mut app).is_empty(),
+            "a Ctrl-modified key should fall through to filter mode's (empty) keymap, not become filter text"
+        );
     }
 
     #[tokio::test]
