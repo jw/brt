@@ -319,12 +319,12 @@ fn reverse_indicator(reversed: bool) -> Line<'static> {
     Line::from(spans).alignment(Alignment::Right)
 }
 
-/// The border's "filter" toggle (next to the bottom-border row counter):
-/// its `f` hotkey in red like any other [`highlighted_key`] (same red as
-/// `reverse_indicator`'s `r`); while editing, shows the typed text with a
-/// trailing block cursor; once confirmed and non-empty, shows the text
-/// bold with no cursor, matching `reverse_indicator`'s bold-while-active
-/// convention.
+/// The border's "filter" toggle (shown beside the "proc" label on the top
+/// border): its `f` hotkey in red like any other [`highlighted_key`] (same
+/// red as `reverse_indicator`'s `r`); while editing, shows the typed text
+/// with a trailing block cursor; once confirmed and non-empty, shows the
+/// text bold with no cursor, matching `reverse_indicator`'s
+/// bold-while-active convention.
 fn filter_indicator(filtering: bool, filter_text: &str) -> Line<'static> {
     let mut spans = highlighted_key("filter");
     if filtering {
@@ -604,15 +604,16 @@ impl Component for ProcessesComponent {
         let processes = self.processes.len();
         let process = format!("{}/{}", self.state.selected().unwrap_or(0) + 1, processes);
 
+        let mut left_title_spans = numbered_title(NUMBER, "proc").spans;
+        left_title_spans.push(Span::raw(" "));
+        left_title_spans.extend(filter_indicator(self.filtering, &self.filter_text).spans);
+
         let block = Block::default()
-            .title_top(numbered_title(NUMBER, "proc").alignment(Alignment::Left))
+            .title_top(Line::from(left_title_spans).alignment(Alignment::Left))
             .title_top(reverse_indicator(self.sort_reversed))
             .title_top(
                 Line::raw(format!(" ← {} → ", self.sort_column.label()))
                     .alignment(Alignment::Right),
-            )
-            .title_bottom(
-                filter_indicator(self.filtering, &self.filter_text).alignment(Alignment::Left),
             )
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
@@ -1037,21 +1038,32 @@ mod tests {
         let r = find_cell_index(&top, "reverse").expect("reverse label should be in the border");
         let r_fg = terminal.backend().buffer().cell((r, 0)).unwrap().fg;
 
-        let bottom_y = terminal.backend().buffer().area.height - 1;
-        let bottom: String = (0..40)
-            .map(|x| {
-                terminal
-                    .backend()
-                    .buffer()
-                    .cell((x, bottom_y))
-                    .unwrap()
-                    .symbol()
-            })
-            .collect();
-        let f = find_cell_index(&bottom, "filter").expect("filter label should be in the border");
-        let f_cell = terminal.backend().buffer().cell((f, bottom_y)).unwrap();
+        let f = find_cell_index(&top, "filter").expect("filter label should be in the border");
+        let f_cell = terminal.backend().buffer().cell((f, 0)).unwrap();
 
         assert_eq!(f_cell.fg, r_fg);
+    }
+
+    #[test]
+    fn draw_renders_the_filter_beside_the_proc_label() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let top = top_border_text(&terminal, 40);
+        let proc = find_cell_index(&top, "proc").expect("proc label should be in the border");
+        let f = find_cell_index(&top, "filter").expect("filter label should be in the border");
+
+        assert!(
+            f > proc,
+            "expected \"filter\" right beside (after) \"proc\" at the top, got {top:?}"
+        );
     }
 
     #[test]
@@ -1068,20 +1080,10 @@ mod tests {
             .draw(|frame| component.draw(frame, frame.area()).unwrap())
             .unwrap();
 
-        let bottom_y = terminal.backend().buffer().area.height - 1;
-        let bottom: String = (0..40)
-            .map(|x| {
-                terminal
-                    .backend()
-                    .buffer()
-                    .cell((x, bottom_y))
-                    .unwrap()
-                    .symbol()
-            })
-            .collect();
+        let top = top_border_text(&terminal, 40);
         assert!(
-            bottom.contains("filter: x█"),
-            "expected the typed text with a trailing cursor, got {bottom:?}"
+            top.contains("filter: x█"),
+            "expected the typed text with a trailing cursor, got {top:?}"
         );
     }
 
@@ -1100,27 +1102,17 @@ mod tests {
             .draw(|frame| component.draw(frame, frame.area()).unwrap())
             .unwrap();
 
-        let bottom_y = terminal.backend().buffer().area.height - 1;
-        let bottom: String = (0..40)
-            .map(|x| {
-                terminal
-                    .backend()
-                    .buffer()
-                    .cell((x, bottom_y))
-                    .unwrap()
-                    .symbol()
-            })
-            .collect();
+        let top = top_border_text(&terminal, 40);
         assert!(
-            bottom.contains("filter: x"),
-            "expected the confirmed filter text, got {bottom:?}"
+            top.contains("filter: x"),
+            "expected the confirmed filter text, got {top:?}"
         );
         assert!(
-            !bottom.contains('█'),
+            !top.contains('█'),
             "expected no cursor once editing is confirmed"
         );
-        let f = find_cell_index(&bottom, "filter").expect("filter label should be in the border");
-        let f_cell = terminal.backend().buffer().cell((f, bottom_y)).unwrap();
+        let f = find_cell_index(&top, "filter").expect("filter label should be in the border");
+        let f_cell = terminal.backend().buffer().cell((f, 0)).unwrap();
         assert!(
             f_cell.modifier.contains(Modifier::BOLD),
             "expected the filter label bold once confirmed and non-empty"
