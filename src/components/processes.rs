@@ -10,7 +10,7 @@ use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use procfs::process::{all_processes, Process};
 use ratatui::layout::{Constraint, Margin, Rect, Size};
-use ratatui::prelude::{Alignment, Color, Line, Modifier, Style};
+use ratatui::prelude::{Alignment, Color, Line, Modifier, Span, Style};
 use ratatui::widgets::{
     Block, BorderType, Borders, Cell, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table,
     TableState,
@@ -319,6 +319,25 @@ fn reverse_indicator(reversed: bool) -> Line<'static> {
     Line::from(spans).alignment(Alignment::Right)
 }
 
+/// The border's "filter" toggle (next to the bottom-border row counter):
+/// its `f` hotkey in red like any other [`highlighted_key`] (same red as
+/// `reverse_indicator`'s `r`); while editing, shows the typed text with a
+/// trailing block cursor; once confirmed and non-empty, shows the text
+/// bold with no cursor, matching `reverse_indicator`'s bold-while-active
+/// convention.
+fn filter_indicator(filtering: bool, filter_text: &str) -> Line<'static> {
+    let mut spans = highlighted_key("filter");
+    if filtering {
+        spans.push(Span::raw(format!(": {filter_text}█")));
+    } else if !filter_text.is_empty() {
+        spans.push(Span::raw(format!(": {filter_text}")));
+        for span in &mut spans {
+            span.style = span.style.add_modifier(Modifier::BOLD);
+        }
+    }
+    Line::from(spans)
+}
+
 /// Formats one process as a table row: pid, program, command, threads, user, memory, CPU sparkline, CPU%.
 pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<'a> {
     let special_style = Style::default().fg(Color::Rgb(0x0D, 0xE7, 0x56));
@@ -591,6 +610,9 @@ impl Component for ProcessesComponent {
             .title_top(
                 Line::raw(format!(" ← {} → ", self.sort_column.label()))
                     .alignment(Alignment::Right),
+            )
+            .title_bottom(
+                filter_indicator(self.filtering, &self.filter_text).alignment(Alignment::Left),
             )
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
@@ -997,6 +1019,112 @@ mod tests {
         let rest_of_reverse = terminal.backend().buffer().cell((r + 1, 0)).unwrap();
         let cpu_cell = terminal.backend().buffer().cell((cpu, 0)).unwrap();
         assert_eq!(rest_of_reverse.fg, cpu_cell.fg);
+    }
+
+    #[test]
+    fn draw_renders_the_filters_f_in_the_same_red_as_the_reverse_labels_r() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let top = top_border_text(&terminal, 40);
+        let r = find_cell_index(&top, "reverse").expect("reverse label should be in the border");
+        let r_fg = terminal.backend().buffer().cell((r, 0)).unwrap().fg;
+
+        let bottom_y = terminal.backend().buffer().area.height - 1;
+        let bottom: String = (0..40)
+            .map(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, bottom_y))
+                    .unwrap()
+                    .symbol()
+            })
+            .collect();
+        let f = find_cell_index(&bottom, "filter").expect("filter label should be in the border");
+        let f_cell = terminal.backend().buffer().cell((f, bottom_y)).unwrap();
+
+        assert_eq!(f_cell.fg, r_fg);
+    }
+
+    #[test]
+    fn draw_renders_the_filter_text_with_a_cursor_while_editing() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+        component.update(Action::FilterInput('x')).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let bottom_y = terminal.backend().buffer().area.height - 1;
+        let bottom: String = (0..40)
+            .map(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, bottom_y))
+                    .unwrap()
+                    .symbol()
+            })
+            .collect();
+        assert!(
+            bottom.contains("filter: x█"),
+            "expected the typed text with a trailing cursor, got {bottom:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_confirmed_filter_bold_without_a_cursor() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+        component.update(Action::FilterInput('x')).unwrap();
+        component.update(Action::ConfirmFilter).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let bottom_y = terminal.backend().buffer().area.height - 1;
+        let bottom: String = (0..40)
+            .map(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, bottom_y))
+                    .unwrap()
+                    .symbol()
+            })
+            .collect();
+        assert!(
+            bottom.contains("filter: x"),
+            "expected the confirmed filter text, got {bottom:?}"
+        );
+        assert!(
+            !bottom.contains('█'),
+            "expected no cursor once editing is confirmed"
+        );
+        let f = find_cell_index(&bottom, "filter").expect("filter label should be in the border");
+        let f_cell = terminal.backend().buffer().cell((f, bottom_y)).unwrap();
+        assert!(
+            f_cell.modifier.contains(Modifier::BOLD),
+            "expected the filter label bold once confirmed and non-empty"
+        );
     }
 
     #[test]
