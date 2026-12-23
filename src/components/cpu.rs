@@ -1,10 +1,7 @@
 //! [`CpuComponent`]: a bordered "cpu" panel — model/bar/%/temp/watts
-//! summary line, a per-core usage table, and a load-average line — whose
-//! top border also carries the battery and update-interval controls
-//! (moved here from the now-removed `Header`/`Footer`).
+//! summary line, a per-core usage table, and a load-average line.
 //! Refreshed from `/proc` and `/sys` on each [`Action::Update`].
 
-use super::battery::BatteryComponent;
 use super::graph::block_bar;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
@@ -107,21 +104,11 @@ fn per_core_lines<'a>(percentages: &[f64], columns: usize, width: u16) -> Vec<Li
         .collect()
 }
 
-/// Combines battery and the update-interval control into one
-/// right-aligned title line, sharing the top border with "cpu" and the
-/// clock (adapted from the now-removed `Header`'s `right_block`).
-fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
-    let mut spans = battery_line.spans.clone();
-    spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
-    Line::from(spans)
-}
-
 /// Renders the "cpu" panel: a model/bar/%/temp/watts summary line, a
 /// per-core usage table, and a load-average line, bordered like
-/// `mem.rs`/`disk.rs`/`processes.rs`, with the clock/battery/
-/// update-interval controls on the top border.
+/// `mem.rs`/`disk.rs`/`processes.rs`.
 #[derive(Default)]
-pub struct CpuComponent<'a> {
+pub struct CpuComponent {
     /// Short CPU model name (e.g. "i9-14900HX"), read from /proc/cpuinfo
     /// once on the first update; `Some("")` if unavailable.
     model: Option<String>,
@@ -149,10 +136,6 @@ pub struct CpuComponent<'a> {
     per_core_percentage: Vec<f64>,
     /// 1/5/15-minute load averages from `/proc/loadavg`.
     load_average: Option<(f32, f32, f32)>,
-    /// Nested rather than duplicated: delegates battery formatting to [`BatteryComponent`].
-    battery: BatteryComponent<'a>,
-    /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
-    update_interval_ms: u64,
     /// Whether this is the row currently picked up in move mode.
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
@@ -272,7 +255,7 @@ fn energy_delta_uj(previous: u64, current: u64, max_range: u64) -> u64 {
     }
 }
 
-impl Component for CpuComponent<'_> {
+impl Component for CpuComponent {
     /// Reads [`crate::config::AppConfig::move_highlight_color`], used for
     /// this panel's border while it's picked up in move mode.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
@@ -280,14 +263,12 @@ impl Component for CpuComponent<'_> {
         Ok(())
     }
 
-    /// On [`Action::Update`]: forwards to the nested battery, lazily reads
-    /// the model name and probes sensor paths (once), then refreshes
-    /// temperature, power, system-wide and per-core CPU% and the load
-    /// average. [`Action::UpdateIntervalChanged`] stores the interval for display.
+    /// On [`Action::Update`]: lazily reads the model name and probes
+    /// sensor paths (once), then refreshes temperature, power,
+    /// system-wide and per-core CPU% and the load average.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
-            Action::Update(since) => {
-                let _ = self.battery.update(Action::Update(since));
+            Action::Update(_) => {
                 if self.model.is_none() {
                     self.model = Some(match CpuInfo::current() {
                         Ok(info) => short_model_name(
@@ -360,9 +341,6 @@ impl Component for CpuComponent<'_> {
                     Err(err) => error!("Failed to read /proc/loadavg: {err:?}"),
                 }
             }
-            Action::UpdateIntervalChanged(ms) => {
-                self.update_interval_ms = ms;
-            }
             Action::PickComponent(number) => self.is_picked = number == NUMBER,
             Action::ExitMoveMode => self.is_picked = false,
             _ => {}
@@ -370,15 +348,12 @@ impl Component for CpuComponent<'_> {
         Ok(None)
     }
 
-    /// Draws the bordered "cpu" block: "cpu"/battery+interval on the top
-    /// border, then the model+bar+%/temp/watts summary line, the
-    /// per-core table, and a load-average line.
+    /// Draws the bordered "cpu" block: "cpu" on the top border, then the
+    /// model+bar+%/temp/watts summary line, the per-core table, and a
+    /// load-average line.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let right_line = right_title(&self.battery.line, self.update_interval_ms);
-
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "cpu").alignment(Alignment::Left))
-            .title_top(right_line.alignment(Alignment::Right))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
             .border_type(BorderType::Rounded);

@@ -1,3 +1,4 @@
+use super::battery::BatteryComponent;
 use super::{highlighted_key, Component};
 use crate::action::Action;
 use crate::app::no_table_visible;
@@ -19,9 +20,12 @@ enum MoveHint {
 }
 
 /// The bottom menu bar: `Options | Help | Move | Quit` (with each item's
-/// key letter in red), replaced by the move-mode hint while moving.
+/// key letter in red) on the left, the clock centered and the
+/// battery/update-interval readout on the right (moved here from
+/// `CpuComponent`'s top border) — all replaced by the move-mode hint while
+/// moving.
 #[derive(Default)]
-pub struct MenuBar {
+pub struct MenuBar<'a> {
     move_hint: MoveHint,
     /// Mirrors [`crate::app::App`]'s own `hidden_components`, tracked here
     /// too so the menu can gray out "Move" once [`no_table_visible`] (there's
@@ -30,9 +34,13 @@ pub struct MenuBar {
     /// Refreshed on [`Action::Render`], not every tick, so it only
     /// recomputes as often as it's drawn (moved here from `CpuComponent`).
     time: DateTime<Local>,
+    /// Nested rather than duplicated: delegates battery formatting to [`BatteryComponent`].
+    battery: BatteryComponent<'a>,
+    /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
+    update_interval_ms: u64,
 }
 
-impl Component for MenuBar {
+impl Component for MenuBar<'_> {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::EnterMoveMode => self.move_hint = MoveHint::Picking,
@@ -46,15 +54,19 @@ impl Component for MenuBar {
                 self.hidden_components.insert(number);
             }
             Action::Render => self.time = Local::now(),
+            Action::Update(since) => {
+                let _ = self.battery.update(Action::Update(since));
+            }
+            Action::UpdateIntervalChanged(ms) => self.update_interval_ms = ms,
             _ => {}
         }
         Ok(None)
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        // No border, so `title_top` just places left/center text on the
-        // row itself (titles don't require borders); same technique
-        // `cpu.rs` uses for its own top border.
+        // No border, so `title_top` just places left/center/right text on
+        // the row itself (titles don't require borders); same technique
+        // `cpu.rs` used for its own top border.
         let block = match move_hint_text(self.move_hint, &self.hidden_components) {
             Some(hint) => Block::default().title_top(Line::raw(hint).alignment(Alignment::Left)),
             None => {
@@ -65,12 +77,25 @@ impl Component for MenuBar {
                             .alignment(Alignment::Left),
                     )
                     .title_top(Line::raw(time_text).alignment(Alignment::Center))
+                    .title_top(
+                        right_title(&self.battery.line, self.update_interval_ms)
+                            .alignment(Alignment::Right),
+                    )
             }
         };
         frame.render_widget(Paragraph::new("").block(block), area);
 
         Ok(())
     }
+}
+
+/// Combines battery and the update-interval control into one
+/// right-aligned title line (moved here from `cpu.rs`, which adapted it
+/// from the now-removed `Header`'s `right_block`).
+fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
+    let mut spans = battery_line.spans.clone();
+    spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
+    Line::from(spans)
 }
 
 /// The default menu bar line, shown whenever no move hint pre-empts it:
@@ -268,6 +293,27 @@ mod tests {
             clock_start,
             Some(((width - 12) / 2) as usize),
             "expected the clock centered in the row, got {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_update_interval_on_the_right_in_the_normal_menu_state() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::UpdateIntervalChanged(1000)).unwrap();
+        let width = 80u16;
+        let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..width)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        let found_at = rendered.find("1000ms");
+        assert!(
+            found_at.is_some_and(|i| i > (width / 2) as usize),
+            "expected \"1000ms\" on the right half of the row, got {rendered:?}"
         );
     }
 

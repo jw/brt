@@ -39,12 +39,12 @@ pub struct App {
     frame_rate: f64,
     update_rate: f64,
     update_interval_ms: u64,
-    cpu: CpuComponent<'static>,
+    cpu: CpuComponent,
     mem: MemComponent,
     disk: DiskComponent,
     processes: ProcessesComponent,
     debug: DebugPanel<'static>,
-    menu: MenuBar,
+    menu: MenuBar<'static>,
     /// Shown in place of the table once every movable row is hidden; see
     /// `no_table_visible`.
     about: AboutComponent,
