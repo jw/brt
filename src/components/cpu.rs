@@ -1,7 +1,7 @@
 //! [`CpuComponent`]: a bordered "cpu" panel — model/bar/%/temp/watts
 //! summary line, a per-core usage table, and a load-average line — whose
-//! top border also carries the clock, battery and update-interval
-//! controls (moved here from the now-removed `Header`/`Footer`).
+//! top border also carries the battery and update-interval controls
+//! (moved here from the now-removed `Header`/`Footer`).
 //! Refreshed from `/proc` and `/sys` on each [`Action::Update`].
 
 use super::battery::BatteryComponent;
@@ -9,7 +9,6 @@ use super::graph::block_bar;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
 use crate::config::Config;
-use chrono::{DateTime, Local};
 use color_eyre::Result;
 use procfs::{CpuInfo, CpuTime, Current, CurrentSI, KernelStats, LoadAverage};
 use ratatui::layout::Rect;
@@ -152,8 +151,6 @@ pub struct CpuComponent<'a> {
     load_average: Option<(f32, f32, f32)>,
     /// Nested rather than duplicated: delegates battery formatting to [`BatteryComponent`].
     battery: BatteryComponent<'a>,
-    /// Refreshed on [`Action::Render`], not every tick, so it only recomputes as often as it's drawn.
-    time: DateTime<Local>,
     /// The current data-refresh interval, for display; set from [`Action::UpdateIntervalChanged`].
     update_interval_ms: u64,
     /// Whether this is the row currently picked up in move mode.
@@ -286,8 +283,7 @@ impl Component for CpuComponent<'_> {
     /// On [`Action::Update`]: forwards to the nested battery, lazily reads
     /// the model name and probes sensor paths (once), then refreshes
     /// temperature, power, system-wide and per-core CPU% and the load
-    /// average. [`Action::Render`] refreshes the clock;
-    /// [`Action::UpdateIntervalChanged`] stores the interval for display.
+    /// average. [`Action::UpdateIntervalChanged`] stores the interval for display.
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::Update(since) => {
@@ -364,9 +360,6 @@ impl Component for CpuComponent<'_> {
                     Err(err) => error!("Failed to read /proc/loadavg: {err:?}"),
                 }
             }
-            Action::Render => {
-                self.time = Local::now();
-            }
             Action::UpdateIntervalChanged(ms) => {
                 self.update_interval_ms = ms;
             }
@@ -377,16 +370,14 @@ impl Component for CpuComponent<'_> {
         Ok(None)
     }
 
-    /// Draws the bordered "cpu" block: "cpu"/clock/battery+interval on the
-    /// top border, then the model+bar+%/temp/watts summary line, the
+    /// Draws the bordered "cpu" block: "cpu"/battery+interval on the top
+    /// border, then the model+bar+%/temp/watts summary line, the
     /// per-core table, and a load-average line.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let time_text = self.time.format("%H:%M:%S%.3f").to_string();
         let right_line = right_title(&self.battery.line, self.update_interval_ms);
 
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "cpu").alignment(Alignment::Left))
-            .title_top(Line::from(time_text).alignment(Alignment::Center))
             .title_top(right_line.alignment(Alignment::Right))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
