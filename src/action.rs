@@ -66,4 +66,15 @@ pub enum Action {
     /// once at startup): the single source of truth components display
     /// from, rather than each re-deriving it from Increase/DecreaseUpdateInterval.
     UpdateIntervalChanged(u64),
+    /// Switch to [`crate::app::Mode::Filter`] and start (or resume) editing
+    /// the process list's filter text.
+    EnterFilterMode,
+    /// Stop editing the filter, keeping its text and the narrowed list.
+    ConfirmFilter,
+    /// Stop editing the filter, discarding its text (the list shows every process again).
+    CancelFilter,
+    /// Appends one character to the filter text while editing.
+    FilterInput(char),
+    /// Removes the last character of the filter text while editing.
+    FilterBackspace,
 }

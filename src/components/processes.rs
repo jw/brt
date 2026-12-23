@@ -171,6 +171,19 @@ fn compare_processes(a: &BrtProcess, b: &BrtProcess, column: SortColumn) -> std:
     }
 }
 
+/// Case-insensitive substring match against pid (as decimal digits),
+/// program, full command line, or user — matching btop's process filter.
+/// An empty filter matches every process.
+fn process_matches_filter(process: &BrtProcess, filter_lower: &str) -> bool {
+    if filter_lower.is_empty() {
+        return true;
+    }
+    process.pid.to_string().contains(filter_lower)
+        || process.program.to_lowercase().contains(filter_lower)
+        || process.command.to_lowercase().contains(filter_lower)
+        || process.user.to_lowercase().contains(filter_lower)
+}
+
 /// Computes one process's CPU usage, as a percentage, between two tick samples.
 ///
 /// `delta_ticks` only ever advances in whole kernel-tick units, but
@@ -246,6 +259,13 @@ pub struct ProcessesComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// Whether the filter text is currently being edited (`f`/Enter/Esc);
+    /// [`Action::FilterInput`]/[`Action::FilterBackspace`] only act while this is set.
+    filtering: bool,
+    /// Case-insensitive substring to narrow the list down to (pid/program/
+    /// command/user); narrows nothing while empty. Kept across
+    /// [`Action::ConfirmFilter`], cleared by [`Action::CancelFilter`].
+    filter_text: String,
 }
 
 /// This panel's number, matching its title's superscript digit ("⁴proc")
@@ -447,6 +467,16 @@ impl Component for ProcessesComponent {
             Action::PreviousProcessSortColumn => self.sort_column = self.sort_column.previous(),
             Action::PickComponent(number) => self.is_picked = number == NUMBER,
             Action::ExitMoveMode => self.is_picked = false,
+            Action::EnterFilterMode => self.filtering = true,
+            Action::ConfirmFilter => self.filtering = false,
+            Action::CancelFilter => {
+                self.filtering = false;
+                self.filter_text.clear();
+            }
+            Action::FilterInput(c) if self.filtering => self.filter_text.push(c),
+            Action::FilterBackspace if self.filtering => {
+                self.filter_text.pop();
+            }
             Action::Update(since) => {
                 if let Some(rx) = self.rx.as_mut() {
                     let mut latest: Option<Vec<BrtProcess>> = None;
@@ -495,6 +525,8 @@ impl Component for ProcessesComponent {
                         self.cpu_history.retain(|pid, _| live_pids.contains(pid));
                         self.cpu_window_anchor
                             .retain(|pid, _| live_pids.contains(pid));
+                        let filter_lower = self.filter_text.to_lowercase();
+                        processes.retain(|p| process_matches_filter(p, &filter_lower));
                         processes.sort_by(|a, b| compare_processes(a, b, self.sort_column));
                         if self.sort_reversed {
                             processes.reverse();
@@ -724,6 +756,48 @@ mod tests {
             compare_processes(&high, &low, SortColumn::Memory),
             std::cmp::Ordering::Less
         );
+    }
+
+    #[test]
+    fn process_matches_filter_matches_a_pid_substring() {
+        let p = process(12345, "x", "x", 1, "x", 1, 1.0);
+
+        assert!(process_matches_filter(&p, "234"));
+    }
+
+    #[test]
+    fn process_matches_filter_matches_a_program_substring_case_insensitively() {
+        let p = process(1, "Firefox", "x", 1, "x", 1, 1.0);
+
+        assert!(process_matches_filter(&p, "refo"));
+    }
+
+    #[test]
+    fn process_matches_filter_matches_a_command_substring() {
+        let p = process(1, "x", "/usr/bin/sleep 300", 1, "x", 1, 1.0);
+
+        assert!(process_matches_filter(&p, "sleep"));
+    }
+
+    #[test]
+    fn process_matches_filter_matches_a_user_substring() {
+        let p = process(1, "x", "x", 1, "root", 1, 1.0);
+
+        assert!(process_matches_filter(&p, "roo"));
+    }
+
+    #[test]
+    fn process_matches_filter_matches_everything_when_the_filter_is_empty() {
+        let p = process(1, "x", "x", 1, "x", 1, 1.0);
+
+        assert!(process_matches_filter(&p, ""));
+    }
+
+    #[test]
+    fn process_matches_filter_rejects_a_process_with_no_matching_field() {
+        let p = process(1, "x", "x", 1, "x", 1, 1.0);
+
+        assert!(!process_matches_filter(&p, "nomatch"));
     }
 
     #[test]
@@ -1314,6 +1388,91 @@ mod tests {
             .unwrap();
 
         assert_eq!(scan_interval_ms.load(Ordering::Relaxed), 1000);
+    }
+
+    #[test]
+    fn entering_filter_mode_starts_editing() {
+        let mut component = ProcessesComponent::default();
+
+        component.update(Action::EnterFilterMode).unwrap();
+
+        assert!(component.filtering);
+    }
+
+    #[test]
+    fn filter_input_appends_to_the_filter_text_while_editing() {
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+
+        component.update(Action::FilterInput('a')).unwrap();
+        component.update(Action::FilterInput('b')).unwrap();
+
+        assert_eq!(component.filter_text, "ab");
+    }
+
+    #[test]
+    fn filter_input_is_ignored_while_not_editing() {
+        let mut component = ProcessesComponent::default();
+
+        component.update(Action::FilterInput('a')).unwrap();
+
+        assert_eq!(component.filter_text, "");
+    }
+
+    #[test]
+    fn filter_backspace_removes_the_last_character_while_editing() {
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+        component.update(Action::FilterInput('a')).unwrap();
+        component.update(Action::FilterInput('b')).unwrap();
+
+        component.update(Action::FilterBackspace).unwrap();
+
+        assert_eq!(component.filter_text, "a");
+    }
+
+    #[test]
+    fn confirming_the_filter_stops_editing_and_keeps_the_text() {
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+        component.update(Action::FilterInput('a')).unwrap();
+
+        component.update(Action::ConfirmFilter).unwrap();
+
+        assert!(!component.filtering);
+        assert_eq!(component.filter_text, "a");
+    }
+
+    #[test]
+    fn cancelling_the_filter_stops_editing_and_clears_the_text() {
+        let mut component = ProcessesComponent::default();
+        component.update(Action::EnterFilterMode).unwrap();
+        component.update(Action::FilterInput('a')).unwrap();
+
+        component.update(Action::CancelFilter).unwrap();
+
+        assert!(!component.filtering);
+        assert_eq!(component.filter_text, "");
+    }
+
+    #[test]
+    fn action_update_only_keeps_processes_matching_the_filter() {
+        let (tx, rx) = std_mpsc::channel();
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            filter_text: "fire".to_string(),
+            ..Default::default()
+        };
+
+        tx.send(vec![
+            process(1, "firefox", "x", 1, "x", 1, 1.0),
+            process(2, "bash", "x", 1, "x", 1, 1.0),
+        ])
+        .unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![1]);
     }
 
     #[test]
