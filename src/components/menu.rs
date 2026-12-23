@@ -1,9 +1,10 @@
 use super::{highlighted_key, Component};
 use crate::action::Action;
 use crate::app::no_table_visible;
+use chrono::{DateTime, Local};
 use color_eyre::Result;
 use ratatui::prelude::*;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Paragraph};
 use std::collections::HashSet;
 
 /// What the menu bar shows instead of (in place of) the usual menu items
@@ -26,6 +27,9 @@ pub struct MenuBar {
     /// too so the menu can gray out "Move" once [`no_table_visible`] (there's
     /// nothing left to pick up and move).
     hidden_components: HashSet<u8>,
+    /// Refreshed on [`Action::Render`], not every tick, so it only
+    /// recomputes as often as it's drawn (moved here from `CpuComponent`).
+    time: DateTime<Local>,
 }
 
 impl Component for MenuBar {
@@ -41,17 +45,29 @@ impl Component for MenuBar {
             Action::ToggleComponent(number) if !self.hidden_components.remove(&number) => {
                 self.hidden_components.insert(number);
             }
+            Action::Render => self.time = Local::now(),
             _ => {}
         }
         Ok(None)
     }
 
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        let line = match move_hint_text(self.move_hint, &self.hidden_components) {
-            Some(hint) => Line::raw(hint),
-            None => menu_line(no_table_visible(&self.hidden_components)),
+        // No border, so `title_top` just places left/center text on the
+        // row itself (titles don't require borders); same technique
+        // `cpu.rs` uses for its own top border.
+        let block = match move_hint_text(self.move_hint, &self.hidden_components) {
+            Some(hint) => Block::default().title_top(Line::raw(hint).alignment(Alignment::Left)),
+            None => {
+                let time_text = self.time.format("%H:%M:%S%.3f").to_string();
+                Block::default()
+                    .title_top(
+                        menu_line(no_table_visible(&self.hidden_components))
+                            .alignment(Alignment::Left),
+                    )
+                    .title_top(Line::raw(time_text).alignment(Alignment::Center))
+            }
         };
-        frame.render_widget(Paragraph::new(line), area);
+        frame.render_widget(Paragraph::new("").block(block), area);
 
         Ok(())
     }
@@ -214,16 +230,60 @@ mod tests {
     }
 
     #[test]
+    fn draw_renders_the_clock_centered_in_the_normal_menu_state() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::Render).unwrap();
+        let width = 80u16;
+        let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let chars: Vec<char> = (0..width)
+            .map(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, 0))
+                    .unwrap()
+                    .symbol()
+                    .chars()
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        // "HH:MM:SS.mmm": colons at offsets 2 and 5, a dot at offset 8,
+        // digits everywhere else.
+        let clock_start = chars.windows(12).position(|w| {
+            w[2] == ':'
+                && w[5] == ':'
+                && w[8] == '.'
+                && [0, 1, 3, 4, 6, 7, 9, 10, 11]
+                    .iter()
+                    .all(|&i| w[i].is_ascii_digit())
+        });
+        let rendered: String = chars.into_iter().collect();
+        assert_eq!(
+            clock_start,
+            Some(((width - 12) / 2) as usize),
+            "expected the clock centered in the row, got {rendered:?}"
+        );
+    }
+
+    #[test]
     fn draw_renders_the_menu_items_with_their_key_letters_in_red() {
         let mut menu = MenuBar::default();
-        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+        // Wide enough that the centered clock (added alongside the
+        // left-aligned menu items) doesn't overlap "Move | Quit".
+        let mut terminal = Terminal::new(TestBackend::new(80, 1)).unwrap();
 
         terminal
             .draw(|frame| menu.draw(frame, frame.area()).unwrap())
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        let rendered: String = (0..60)
+        let rendered: String = (0..80)
             .map(|x| buffer.cell((x, 0)).unwrap().symbol())
             .collect();
         assert!(
