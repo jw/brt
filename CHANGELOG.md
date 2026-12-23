@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 — 2026-12-23
+
+- 💄 move the filter indicator beside the proc label
+- ✨ wire the f key to editing the process filter
+- ✨ show the process filter in the table's border
+- ✨ filter the process list by a case-insensitive substring
+- ✨ move the battery and update-interval readout to the menu bar
+- 🔥 drop the clock from the cpu panel's top border
+- ✨ show a centered clock on the menu bar
+
 ## 0.10.0 — 2026-12-22
 
 - 🐛 stop move mode from picking up a hidden row
