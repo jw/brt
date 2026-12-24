@@ -555,8 +555,8 @@ mod tests {
     #[test]
     fn test_parse_style_modifiers() {
         let style = parse_style("underline red on blue");
-        assert_eq!(style.fg, Some(Color::Indexed(1)));
-        assert_eq!(style.bg, Some(Color::Indexed(4)));
+        assert_eq!(style.fg, Some(Color::Indexed(1))); // red
+        assert_eq!(style.bg, Some(Color::Indexed(4))); // blue
     }
 
     #[test]
@@ -827,7 +827,7 @@ mod tests {
     fn move_highlight_color_defaults_to_yellow_when_no_config_file_is_present() {
         use_isolated_config_dir();
         let c = Config::new().unwrap();
-        assert_eq!(c.config.move_highlight_color, Color::Indexed(3));
+        assert_eq!(c.config.move_highlight_color, Color::Indexed(3)); // yellow
     }
 
     #[test]
