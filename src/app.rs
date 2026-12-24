@@ -478,7 +478,7 @@ mod tests {
 
     // `Action::ExitMoveMode` calls `save_component_order(_, &get_config_dir())`
     // for real. `get_config_dir()` resolves `BRT_CONFIG` through a
-    // process-wide `lazy_static`, captured on first use — if nothing has
+    // process-wide `OnceLock`, captured on first use — if nothing has
     // pointed it at a safe temp dir yet by the time that happens, it falls
     // back to the *real* OS config directory (e.g. `~/.config/brt`), and a
     // test sending `ExitMoveMode` would actually write there. Mirrors

@@ -24,7 +24,7 @@ pub struct DebugPanel<'a> {
     debug_enabled: bool,
     /// Whether the panel is currently shown.
     visible: bool,
-    /// Handle into [`crate::logging::LOG_BUFFER`]; read fresh on every `draw`.
+    /// Handle into the shared global log buffer; read fresh on every `draw`.
     log: LogBuffer,
     /// Kept updated regardless of `visible`, so the readout is accurate the
     /// moment the panel is shown.

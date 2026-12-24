@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use color_eyre::Result;
 use tracing_error::ErrorLayer;
@@ -14,19 +14,31 @@ use crate::config;
 
 const LOG_BUFFER_CAPACITY: usize = 200;
 
-lazy_static::lazy_static! {
-    pub static ref LOG_ENV: String = format!("{}_LOG_LEVEL", config::PROJECT_NAME.clone());
-    pub static ref LOG_FILE: String = format!("{}.log", env!("CARGO_PKG_NAME"));
-    pub static ref LOG_BUFFER: LogBuffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+/// Name of the env var that overrides the log level (e.g. `BRT_LOG_LEVEL`).
+fn log_env() -> &'static str {
+    static LOG_ENV: OnceLock<String> = OnceLock::new();
+    LOG_ENV.get_or_init(|| format!("{}_LOG_LEVEL", config::project_name()))
+}
+
+/// Log file name within the data dir (e.g. `brt.log`).
+fn log_file() -> &'static str {
+    static LOG_FILE: OnceLock<String> = OnceLock::new();
+    LOG_FILE.get_or_init(|| format!("{}.log", env!("CARGO_PKG_NAME")))
+}
+
+/// The process-wide [`LogBuffer`] every `fmt::layer()` falls back to.
+fn log_buffer() -> &'static LogBuffer {
+    static LOG_BUFFER: OnceLock<LogBuffer> = OnceLock::new();
+    LOG_BUFFER.get_or_init(|| LogBuffer::new(LOG_BUFFER_CAPACITY))
 }
 
 /// Sets up global `tracing` logging: always to a file in the data
-/// directory, and additionally into [`LOG_BUFFER`] when `debug` is true.
-/// Must be called once, before any `tracing` macros are used.
+/// directory, and additionally into the shared [`LogBuffer`] when `debug`
+/// is true. Must be called once, before any `tracing` macros are used.
 pub fn init(debug: bool) -> Result<()> {
     let directory = config::get_data_dir();
     std::fs::create_dir_all(directory.clone())?;
-    let log_path = directory.join(LOG_FILE.clone());
+    let log_path = directory.join(log_file());
     let log_file = std::fs::File::create(log_path)?;
     let default_level = if debug {
         tracing::Level::DEBUG
@@ -35,11 +47,11 @@ pub fn init(debug: bool) -> Result<()> {
     };
     let env_filter = EnvFilter::builder().with_default_directive(default_level.into());
     // If the `RUST_LOG` environment variable is set, use that as the default, otherwise use the
-    // value of the `LOG_ENV` environment variable. If the `LOG_ENV` environment variable contains
+    // value of the `log_env()` environment variable. If that environment variable contains
     // errors, then this will return an error.
     let env_filter = env_filter
         .try_from_env()
-        .or_else(|_| env_filter.with_env_var(LOG_ENV.clone()).from_env())?;
+        .or_else(|_| env_filter.with_env_var(log_env()).from_env())?;
     let file_subscriber = fmt::layer()
         .with_file(true)
         .with_line_number(true)
@@ -51,7 +63,7 @@ pub fn init(debug: bool) -> Result<()> {
     // `debug` is true, so there's no point paying for it otherwise.
     let buffer_subscriber = debug.then(|| {
         fmt::layer()
-            .with_writer(LOG_BUFFER.clone())
+            .with_writer(log_buffer().clone())
             .with_target(false)
             .with_ansi(false)
             .with_filter(env_filter)
@@ -82,7 +94,7 @@ impl LogBuffer {
 
 impl Default for LogBuffer {
     fn default() -> Self {
-        LOG_BUFFER.clone()
+        log_buffer().clone()
     }
 }
 
@@ -117,8 +129,8 @@ mod tests {
     use tracing_subscriber::fmt::MakeWriter;
 
     // `init()` resolves its data directory from the `BRT_DATA` env var via
-    // a lazy_static (`config::DATA_FOLDER`), cached for the rest of the
-    // process. Point it at an empty temp dir before the one test below
+    // `config::get_data_dir()`, cached for the rest of the process by a
+    // `OnceLock`. Point it at an empty temp dir before the one test below
     // that calls `init()`, so it doesn't depend on, or write into, whatever
     // real data directory happens to exist on the machine running `cargo
     // test` (mirrors config.rs's `use_isolated_config_dir`).
@@ -154,13 +166,13 @@ mod tests {
     #[test]
     fn default_returns_the_shared_global_log_buffer() {
         // `LogBuffer::default()` must hand back a handle to the one global
-        // `LOG_BUFFER` (so every `fmt::layer()` that falls back to it
+        // `log_buffer()` (so every `fmt::layer()` that falls back to it
         // shares the debug panel's buffer), not a fresh, independent one.
         LogBuffer::default()
             .write_all(b"default-returns-the-shared-global-log-buffer marker\n")
             .unwrap();
 
-        assert!(LOG_BUFFER
+        assert!(log_buffer()
             .lines()
             .iter()
             .any(|line| line.contains("default-returns-the-shared-global-log-buffer")));
@@ -177,9 +189,9 @@ mod tests {
 
         tracing::info!("init-writes-to-both-the-log-file-and-the-debug-buffer marker");
 
-        let contents = std::fs::read_to_string(data_dir.join(LOG_FILE.clone())).unwrap();
+        let contents = std::fs::read_to_string(data_dir.join(log_file())).unwrap();
         assert!(contents.contains("init-writes-to-both-the-log-file-and-the-debug-buffer"));
-        assert!(LOG_BUFFER.lines().iter().any(|line| {
+        assert!(log_buffer().lines().iter().any(|line| {
             line.contains("init-writes-to-both-the-log-file-and-the-debug-buffer")
         }));
     }

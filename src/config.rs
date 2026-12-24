@@ -8,6 +8,7 @@ use std::{
     collections::HashMap,
     env,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use crate::{action::Action, app::Mode};
@@ -15,7 +16,6 @@ use color_eyre::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use derive_deref::{Deref, DerefMut};
 use directories::ProjectDirs;
-use lazy_static::lazy_static;
 use ratatui::style::{Color, Modifier, Style};
 use serde::{de::Deserializer, Deserialize};
 use tracing::info;
@@ -131,16 +131,31 @@ pub struct Config {
     pub styles: Styles,
 }
 
-lazy_static! {
-    pub static ref PROJECT_NAME: String = env!("CARGO_CRATE_NAME").to_uppercase().to_string();
-    pub static ref DATA_FOLDER: Option<PathBuf> =
-        env::var(format!("{}_DATA", PROJECT_NAME.clone()))
+/// `CARGO_CRATE_NAME`, upper-cased (e.g. `BRT`): the prefix for this
+/// project's env vars (`BRT_DATA`, `BRT_CONFIG`, `BRT_LOG_LEVEL`).
+pub fn project_name() -> &'static str {
+    static PROJECT_NAME: OnceLock<String> = OnceLock::new();
+    PROJECT_NAME.get_or_init(|| env!("CARGO_CRATE_NAME").to_uppercase())
+}
+
+/// `$BRT_DATA`, cached for the rest of the process on first read.
+fn data_folder() -> &'static Option<PathBuf> {
+    static DATA_FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DATA_FOLDER.get_or_init(|| {
+        env::var(format!("{}_DATA", project_name()))
             .ok()
-            .map(PathBuf::from);
-    pub static ref CONFIG_FOLDER: Option<PathBuf> =
-        env::var(format!("{}_CONFIG", PROJECT_NAME.clone()))
+            .map(PathBuf::from)
+    })
+}
+
+/// `$BRT_CONFIG`, cached for the rest of the process on first read.
+fn config_folder() -> &'static Option<PathBuf> {
+    static CONFIG_FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CONFIG_FOLDER.get_or_init(|| {
+        env::var(format!("{}_CONFIG", project_name()))
             .ok()
-            .map(PathBuf::from);
+            .map(PathBuf::from)
+    })
 }
 
 impl Config {
@@ -208,7 +223,7 @@ impl Config {
 
 /// `$BRT_DATA` if set, else the platform's standard data dir, else `./.data`.
 pub fn get_data_dir() -> PathBuf {
-    let directory = if let Some(s) = DATA_FOLDER.clone() {
+    let directory = if let Some(s) = data_folder().clone() {
         s
     } else if let Some(proj_dirs) = project_directory() {
         proj_dirs.data_local_dir().to_path_buf()
@@ -220,7 +235,7 @@ pub fn get_data_dir() -> PathBuf {
 
 /// `$BRT_CONFIG` if set, else the platform's standard config dir, else `./.config`.
 pub fn get_config_dir() -> PathBuf {
-    let directory = if let Some(s) = CONFIG_FOLDER.clone() {
+    let directory = if let Some(s) = config_folder().clone() {
         s
     } else if let Some(proj_dirs) = project_directory() {
         proj_dirs.config_local_dir().to_path_buf()
@@ -467,8 +482,8 @@ mod tests {
     use super::*;
 
     // Config::new() resolves its config directory from the BRT_CONFIG env
-    // var via a lazy_static (CONFIG_FOLDER), cached for the rest of the
-    // process. Point it at an empty temp dir before either test below
+    // var via config_folder(), cached for the rest of the process by an
+    // OnceLock. Point it at an empty temp dir before either test below
     // calls Config::new(), so they don't depend on whatever real config
     // directory happens to exist on the machine running `cargo test`.
     fn use_isolated_config_dir() {
