@@ -87,6 +87,24 @@ Unit tests live inline in each source file's `#[cfg(test)] mod tests`. Key test 
 
 See CONTRIBUTING.md. Single line: gitmoji character + short description. No body, no trailers.
 
+## Architecture: Components
+
+Each UI concern is its own small `Component` (`src/components/`), and
+components can nest — e.g. a process row's CPU% carries its own
+history/sparkline subcomponent. `CpuComponent` (`src/components/cpu.rs`)
+is the template: self-contained state, its own `Action::Update`
+handling, and a Braille history graph via `src/components/graph.rs`.
+
+Before implementing a new **top-level** component (e.g. a new stat
+panel), use `EnterPlanMode` and write a plan first — don't jump straight
+into exploring/implementing. A new component usually involves a design
+choice (which data source/crate to use), multi-file wiring
+(`src/components.rs`, `src/app.rs`, the new component file), and a
+row-sizing decision (see Row Layout below) — exactly what planning is
+for. Don't scaffold components speculatively or restructure broadly on
+your own initiative; propose one small step at a time and let the user
+drive sequencing and pick the next component.
+
 ## Architecture: Row Layout
 
 `App::render` (`src/app.rs`) always lays out its rows (the 4 movable
