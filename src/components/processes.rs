@@ -557,8 +557,16 @@ impl Component for ProcessesComponent {
                         info!("Updated {} processes.", self.processes.len());
                         self.scrollbar_state =
                             self.scrollbar_state.content_length(self.processes.len());
-                        if self.state.selected().is_none() && !self.processes.is_empty() {
-                            self.state.select(Some(0));
+                        match self.state.selected() {
+                            None if !self.processes.is_empty() => self.state.select(Some(0)),
+                            Some(selected) if selected >= self.processes.len() => {
+                                self.state.select(if self.processes.is_empty() {
+                                    None
+                                } else {
+                                    Some(self.processes.len() - 1)
+                                });
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -1595,6 +1603,44 @@ mod tests {
 
         let pids: Vec<i32> = component.processes.iter().map(|p| p.pid).collect();
         assert_eq!(pids, vec![1]);
+    }
+
+    #[test]
+    fn action_update_clamps_the_selection_when_the_process_list_shrinks() {
+        let (tx, rx) = std_mpsc::channel();
+        let mut state = TableState::default();
+        state.select(Some(5));
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            state,
+            ..Default::default()
+        };
+
+        tx.send(vec![
+            process(1, "a", "x", 1, "x", 1, 1.0),
+            process(2, "b", "x", 1, "x", 1, 1.0),
+        ])
+        .unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        assert_eq!(component.state.selected(), Some(1));
+    }
+
+    #[test]
+    fn action_update_clears_the_selection_when_the_process_list_becomes_empty() {
+        let (tx, rx) = std_mpsc::channel();
+        let mut state = TableState::default();
+        state.select(Some(0));
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            state,
+            ..Default::default()
+        };
+
+        tx.send(vec![]).unwrap();
+        component.update(Action::Update(1000)).unwrap();
+
+        assert_eq!(component.state.selected(), None);
     }
 
     #[test]
