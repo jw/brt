@@ -9,7 +9,7 @@ use clap::Parser;
 const MIN_RATE: f64 = 0.001;
 const MAX_RATE: f64 = 10_000.0;
 
-fn positive_finite(raw: &str) -> Result<f64, String> {
+fn positive_range(raw: &str) -> Result<f64, String> {
     let value: f64 = raw.parse().map_err(|_| format!("`{raw}` isn't a number"))?;
     if (MIN_RATE..=MAX_RATE).contains(&value) {
         Ok(value)
@@ -24,16 +24,16 @@ fn positive_finite(raw: &str) -> Result<f64, String> {
 #[command(author, version = version(), about)]
 pub struct Cli {
     /// Tick rate, i.e. number of ticks per second (0.001 to 10000)
-    #[arg(short, long, value_name = "FLOAT", default_value_t = 1.0, value_parser = positive_finite)]
+    #[arg(short, long, value_name = "FLOAT", default_value_t = 1.0, value_parser = positive_range)]
     pub tick_rate: f64,
 
     /// Frame rate, i.e. number of frames per second (0.001 to 10000)
-    #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0, value_parser = positive_finite)]
+    #[arg(short, long, value_name = "FLOAT", default_value_t = 30.0, value_parser = positive_range)]
     pub frame_rate: f64,
 
     /// Update rate, i.e. number of data refreshes per second (0.001 to
     /// 10000) [default: from `update_ms` in the config]
-    #[arg(short, long, value_name = "FLOAT", value_parser = positive_finite)]
+    #[arg(short, long, value_name = "FLOAT", value_parser = positive_range)]
     pub update_rate: Option<f64>,
 }
 
