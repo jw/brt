@@ -247,7 +247,7 @@ pub fn get_config_dir() -> PathBuf {
 }
 
 fn project_directory() -> Option<ProjectDirs> {
-    ProjectDirs::from("com", "jw", env!("CARGO_PKG_NAME"))
+    ProjectDirs::from("com", "elevenbits", env!("CARGO_PKG_NAME"))
 }
 
 /// Per-[`Mode`] map from a key sequence (e.g. `<ctrl-c>`, or `<g><g>` for a
