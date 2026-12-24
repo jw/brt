@@ -113,6 +113,14 @@ evenly (subject to each one's own `min` as a floor) — see
 `src/app.rs`'s `a_lone_visible_stat_panel_fills_the_rest_of_the_window`
 and `two_visible_stat_panels_split_the_rest_of_the_window_evenly` tests.
 
+## Performance
+
+No formal benchmarks exist yet. Don't add a `criterion` (or similar)
+benchmark harness unprompted — the user wants real performance
+benchmarking later, not now. When asked, `Action::Update` in
+`src/components/processes.rs` (the per-tick process-list
+refresh/filter/sort path) is the natural first target.
+
 ## Architecture Decision Records
 
 Non-obvious architectural decisions are recorded under `docs/adr/`, managed with `pyadr` (run via `uvx`). See DEVELOPMENT.md for the workflow.
