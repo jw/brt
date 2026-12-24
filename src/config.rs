@@ -56,7 +56,8 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             debug: false,
-            update_ms: 0,
+            // Matches the built-in `config.toml`'s `update_ms`, so the two defaults agree.
+            update_ms: 1000,
             component_order: default_component_order(),
             move_highlight_color: default_move_highlight_color(),
         }
