@@ -9,6 +9,9 @@ use clap::Parser;
 const MIN_RATE: f64 = 0.001;
 const MAX_RATE: f64 = 10_000.0;
 
+/// `clap` value parser for the rate flags: parses `raw` as an `f64` and
+/// rejects it unless it falls within `[MIN_RATE, MAX_RATE]` (see the
+/// comment on those constants for why).
 fn positive_range(raw: &str) -> Result<f64, String> {
     let value: f64 = raw.parse().map_err(|_| format!("`{raw}` isn't a number"))?;
     if (MIN_RATE..=MAX_RATE).contains(&value) {
