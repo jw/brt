@@ -1,6 +1,5 @@
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
-use std::collections::VecDeque;
 use std::str::FromStr;
 
 // Same red -> green gradient used by both the battery and CPU bars.
@@ -58,11 +57,8 @@ fn dot_height(pct: f64) -> usize {
 /// Renders a %-over-time history as Braille bar-graph characters, two
 /// samples (older, newer) packed per character for double the horizontal
 /// density of a one-sample-per-character scheme.
-pub fn braille_graph(history: &VecDeque<f64>) -> String {
+pub fn braille_graph(history: &[f64]) -> String {
     history
-        .iter()
-        .copied()
-        .collect::<Vec<_>>()
         .chunks(2)
         .map(|pair| {
             let left = LEFT_DOTS[dot_height(pair[0])];
@@ -109,27 +105,21 @@ mod tests {
 
     #[test]
     fn braille_graph_renders_a_full_pair_at_the_extremes() {
-        let history = VecDeque::from([0.0, 100.0]);
-
-        let graph = braille_graph(&history);
+        let graph = braille_graph(&[0.0, 100.0]);
 
         assert_eq!(graph, char::from_u32(0x28B8).unwrap().to_string());
     }
 
     #[test]
     fn braille_graph_renders_mid_range_levels() {
-        let history = VecDeque::from([25.0, 75.0]);
-
-        let graph = braille_graph(&history);
+        let graph = braille_graph(&[25.0, 75.0]);
 
         assert_eq!(graph, char::from_u32(0x28F0).unwrap().to_string());
     }
 
     #[test]
     fn braille_graph_renders_a_trailing_unpaired_sample_with_only_its_left_dots() {
-        let history = VecDeque::from([50.0]);
-
-        let graph = braille_graph(&history);
+        let graph = braille_graph(&[50.0]);
 
         assert_eq!(graph, char::from_u32(0x2844).unwrap().to_string());
     }

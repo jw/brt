@@ -367,7 +367,10 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
             // character) stays flush against the column's right edge even
             // before history fills up, instead of a short string sitting
             // flush left with blank trailing space.
-            Line::from(braille_graph(cpu_history)).alignment(Alignment::Right),
+            Line::from(braille_graph(
+                &cpu_history.iter().copied().collect::<Vec<_>>(),
+            ))
+            .alignment(Alignment::Right),
         )
         .style(special_style),
         Cell::new(
@@ -1156,8 +1159,7 @@ mod tests {
 
         // Only 4 of the column's 10-sample capacity filled in, rendering
         // as 2 Braille characters in a 5-character-wide column.
-        let history = VecDeque::from([10.0, 20.0, 30.0, 40.0]);
-        let graph = braille_graph(&history);
+        let graph = braille_graph(&[10.0, 20.0, 30.0, 40.0]);
         assert_eq!(graph.chars().count(), 2);
 
         let mut terminal = Terminal::new(TestBackend::new(5, 1)).unwrap();
