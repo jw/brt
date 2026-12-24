@@ -389,6 +389,18 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
 
 /// Per-[`Mode`] map from a UI element name to its [`Style`]. Deserializes
 /// from the `"bold red on blue"`-style string form via [`parse_style()`].
+///
+/// Nothing reads `Config.styles` yet — this, [`parse_style()`], and
+/// [`process_color_string()`] are scaffolding for the planned theming
+/// feature ([#15](https://github.com/jw/brt/issues/15)). Don't remove
+/// as dead code. Note for whoever implements #15: [`parse_color()`]
+/// speaks the `parse-style` crate's rich-style syntax (`"bright_red"`,
+/// `"color(123)"`, `"rgb(10,20,30)"`, `"#1a2b3c"`, `"default"`), but
+/// [`process_color_string()`] still strips the older btop-style
+/// space-prefixed `"bold "`/`"underline "`/`"bright "` words before
+/// calling it — so e.g. `"bright red"` (space, not underscore) no
+/// longer resolves through that path. Decide whether to adopt
+/// rich-style syntax end-to-end or keep the two-layer approach.
 #[derive(Clone, Debug, Default, Deref, DerefMut)]
 pub struct Styles(pub HashMap<Mode, HashMap<String, Style>>);
 
