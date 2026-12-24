@@ -4,6 +4,7 @@ version = "0.11.0"
 authors = ["Jan Willems <jw@elevenbits.com>"]
 keywords = ["terminal", "btop"]
 repository = "https://github.com/jw/brt"
+documentation = "https://github.com/jw/brt/blob/main/USAGE.md"
 readme = "README.md"
 edition = "2021"
 description = "btop in rust"
