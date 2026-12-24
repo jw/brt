@@ -268,11 +268,15 @@ impl<'de> Deserialize<'de> for KeyBindings {
             .map(|(mode, inner_map)| {
                 let converted_inner_map = inner_map
                     .into_iter()
-                    .map(|(key_str, cmd)| (parse_key_sequence(&key_str).unwrap(), cmd))
-                    .collect();
-                (mode, converted_inner_map)
+                    .map(|(key_str, cmd)| {
+                        parse_key_sequence(&key_str)
+                            .map(|keys| (keys, cmd))
+                            .map_err(serde::de::Error::custom)
+                    })
+                    .collect::<Result<HashMap<_, _>, D::Error>>()?;
+                Ok((mode, converted_inner_map))
             })
-            .collect();
+            .collect::<Result<HashMap<_, _>, D::Error>>()?;
 
         Ok(KeyBindings(keybindings))
     }
@@ -879,6 +883,15 @@ mod tests {
     #[test]
     fn update_ms_of_zero_is_rejected_instead_of_crashing_later() {
         let dir = config_dir_with_brt_toml("update-ms-zero", "update_ms = 0\n");
+        assert!(Config::from_dir(&dir).is_err());
+    }
+
+    #[test]
+    fn an_unparsable_keybinding_in_brt_toml_is_rejected_instead_of_panicking() {
+        let dir = config_dir_with_brt_toml(
+            "bad-keybinding",
+            "[keybindings.home]\n\"<ctrl-not-a-key>\" = \"Quit\"\n",
+        );
         assert!(Config::from_dir(&dir).is_err());
     }
 
