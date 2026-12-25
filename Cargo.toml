@@ -11,6 +11,15 @@ description = "btop in rust"
 license = "EUPL-1.2"
 rust-version = "1.88.0"
 
+# `better-panic`/`human-panic` are each used from exactly one side of a
+# `#[cfg(debug_assertions)]` branch in `errors::init()` — one is always
+# unused in any single build. Cargo's own `cfg(debug_assertions)` support
+# in `[target]` dependency tables doesn't track the active profile (it's
+# resolved from rustc's target cfg, not `--release`), so there's no clean
+# way to scope each dependency to its own profile; allow the lint instead.
+[lints.cargo]
+unused_dependencies = "allow"
+
 [[bin]]
 name = "brt"
 
