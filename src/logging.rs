@@ -12,7 +12,7 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 use crate::config;
 
-const LOG_BUFFER_CAPACITY: usize = 200;
+const LOG_BUFFER_CAPACITY_LINES: usize = 200;
 
 /// Name of the env var that overrides the log level (e.g. `BRT_LOG_LEVEL`).
 fn log_env() -> &'static str {
@@ -29,7 +29,7 @@ fn log_file() -> &'static str {
 /// The process-wide [`LogBuffer`] every `fmt::layer()` falls back to.
 fn log_buffer() -> &'static LogBuffer {
     static LOG_BUFFER: OnceLock<LogBuffer> = OnceLock::new();
-    LOG_BUFFER.get_or_init(|| LogBuffer::new(LOG_BUFFER_CAPACITY))
+    LOG_BUFFER.get_or_init(|| LogBuffer::new(LOG_BUFFER_CAPACITY_LINES))
 }
 
 /// Sets up global `tracing` logging: always to a file in the data
@@ -103,7 +103,7 @@ impl io::Write for LogBuffer {
         let line = String::from_utf8_lossy(buf).trim_end().to_string();
         let mut lines = self.0.lock().unwrap();
         lines.push_back(line);
-        while lines.len() > LOG_BUFFER_CAPACITY {
+        while lines.len() > LOG_BUFFER_CAPACITY_LINES {
             lines.pop_front();
         }
         Ok(buf.len())
@@ -146,14 +146,14 @@ mod tests {
 
     #[test]
     fn flush_is_a_noop_that_succeeds() {
-        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY_LINES);
 
         buffer.flush().unwrap();
     }
 
     #[test]
     fn make_writer_shares_the_same_backing_buffer() {
-        let buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+        let buffer = LogBuffer::new(LOG_BUFFER_CAPACITY_LINES);
 
         buffer
             .make_writer()
@@ -198,17 +198,17 @@ mod tests {
 
     #[test]
     fn write_trims_to_capacity_dropping_the_oldest_lines() {
-        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY);
+        let mut buffer = LogBuffer::new(LOG_BUFFER_CAPACITY_LINES);
 
         // One write_all call per line, matching how tracing_subscriber's
         // fmt layer actually calls this Writer: the whole formatted line
         // at once, not piece-by-piece like `writeln!` would.
-        for i in 0..(LOG_BUFFER_CAPACITY + 5) {
+        for i in 0..(LOG_BUFFER_CAPACITY_LINES + 5) {
             buffer.write_all(format!("line {i}\n").as_bytes()).unwrap();
         }
 
         let lines = buffer.lines();
-        assert_eq!(lines.len(), LOG_BUFFER_CAPACITY);
+        assert_eq!(lines.len(), LOG_BUFFER_CAPACITY_LINES);
         assert_eq!(
             lines.first(),
             Some(&"line 5".to_string()),
@@ -216,7 +216,7 @@ mod tests {
         );
         assert_eq!(
             lines.last(),
-            Some(&format!("line {}", LOG_BUFFER_CAPACITY + 4))
+            Some(&format!("line {}", LOG_BUFFER_CAPACITY_LINES + 4))
         );
     }
 }
