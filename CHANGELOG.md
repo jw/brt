@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.11.1 — 2026-12-26
+
+- 🔧 use Tui's Deref to call clear() instead of tui.terminal.clear()
+- 💡 explain why Ok(()) not _ guards update_rate_rx.changed()
+- 🔧 name LOG_BUFFER_CAPACITY's unit: LOG_BUFFER_CAPACITY_LINES
+- 💡 comment the named color behind each Color::Indexed in config.rs tests
+- 🐛 reject an unparsable keybinding in brt.toml instead of panicking
+- 🔇 allow cargo::unused_dependencies for the debug/release-only panic crates
+- 🔧 use elevenbits as the ProjectDirs organization
+- 🐛 make AppConfig::default's update_ms match config.toml's 1000
+- 📝 document positive_range
+- 🔧 rename positive_finite to positive_range
+- 📝 document issue #15's theming scaffolding and a known syntax mismatch
+- 📝 document the component-per-concept architecture and plan-first rule
+- 📝 note that perf benchmarking is deferred until explicitly asked for
+- 🐛 clamp the process table's selection when the list shrinks (#91)
+- 📝 point Cargo.toml's documentation field at USAGE.md
+- ♻️ replace lazy_static globals with std::sync::OnceLock
+- ♻️ make braille_graph take a slice instead of &VecDeque (#98)
+
 ## 0.11.0 — 2026-12-23
 
 - 💄 move the filter indicator beside the proc label
