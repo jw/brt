@@ -214,6 +214,8 @@ impl Tui {
                     last = Instant::now();
                     event
                 },
+                // `Ok(())`, not `_`: an `Err` (channel closed) resolves instantly on every poll,
+                // so matching it would busy-loop this branch forever instead of yielding to the others.
                 Ok(()) = update_rate_rx.changed() => {
                     component_interval = interval(Duration::from_secs_f64(1.0 / *update_rate_rx.borrow()));
                     continue;
