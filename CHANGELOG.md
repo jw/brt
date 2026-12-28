@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 — 2026-12-28
+
+- 📝 document platform/hardware support gaps in DEVELOPMENT.md
+- 💡 document MenuBar's move_hint field
+- 💄 add a " | " separator before the interval control in the menu bar
+- 🧹 drop stale "moved here from" asides in menu.rs doc comments
+
 ## 0.11.1 — 2026-12-26
 
 - 🔧 use Tui's Deref to call clear() instead of tui.terminal.clear()
