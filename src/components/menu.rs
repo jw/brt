@@ -25,6 +25,7 @@ enum MoveHint {
 /// move-mode hint while moving.
 #[derive(Default)]
 pub struct MenuBar<'a> {
+    /// What to show in place of the usual menu items while move mode is active.
     move_hint: MoveHint,
     /// Mirrors [`crate::app::App`]'s own `hidden_components`, tracked here
     /// too so the menu can gray out "Move" once [`no_table_visible`] (there's
