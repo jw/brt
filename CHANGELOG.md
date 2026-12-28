@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 — 2026-12-28
+
+- 🔀 merge dependabot cargo bump (PR #112) into main
+- 🔖 Release 0.12.0 [skip release]
+- :arrow_up: Bump the cargo group with 3 updates
+
 ## 0.12.0 — 2026-12-28
 
 - 📝 document platform/hardware support gaps in DEVELOPMENT.md
