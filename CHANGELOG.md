@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1 — 2026-12-28
+
+- ⏪ leave dtolnay/rust-toolchain unpinned so it keeps tracking latest stable/nightly
+- 🔒️ pin GitHub Actions to commit SHAs across all workflows
+
 ## 0.14.0 — 2026-12-28
 
 - 🐛 pass release notes/version through env instead of ${{ }} shell interpolation
