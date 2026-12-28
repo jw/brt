@@ -91,7 +91,7 @@ impl Component for MenuBar<'_> {
 /// Combines battery and the update-interval control into one right-aligned title line.
 fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
     let mut spans = battery_line.spans.clone();
-    spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
+    spans.push(Span::raw(format!(" | - {update_interval_ms}ms + ")));
     Line::from(spans)
 }
 
