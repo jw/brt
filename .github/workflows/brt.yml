@@ -208,10 +208,10 @@ jobs:
         if: steps.version.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.changelog.outputs.entry }}
         run: |
-          gh release create "${{ steps.version.outputs.version }}" \
-            --title "${{ steps.version.outputs.version }}" \
-            --notes "${{ steps.changelog.outputs.entry }}"
+          gh release create "$VERSION" --title "$VERSION" --notes "$NOTES"
 
   upload-assets:
     name: Upload release binaries
