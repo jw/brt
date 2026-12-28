@@ -21,9 +21,8 @@ enum MoveHint {
 
 /// The bottom menu bar: `Options | Help | Move | Quit` (with each item's
 /// key letter in red) on the left, the clock centered and the
-/// battery/update-interval readout on the right (moved here from
-/// `CpuComponent`'s top border) — all replaced by the move-mode hint while
-/// moving.
+/// battery/update-interval readout on the right — all replaced by the
+/// move-mode hint while moving.
 #[derive(Default)]
 pub struct MenuBar<'a> {
     move_hint: MoveHint,
@@ -89,9 +88,7 @@ impl Component for MenuBar<'_> {
     }
 }
 
-/// Combines battery and the update-interval control into one
-/// right-aligned title line (moved here from `cpu.rs`, which adapted it
-/// from the now-removed `Header`'s `right_block`).
+/// Combines battery and the update-interval control into one right-aligned title line.
 fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
     let mut spans = battery_line.spans.clone();
     spans.push(Span::raw(format!("  - {update_interval_ms}ms + ")));
