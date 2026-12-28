@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2 — 2026-12-28
+
+- ⬆️ bump lru, rustix, serde_json to fix RUSTSEC-2026-0253/0486/0649/0650/0659
+
 ## 0.14.1 — 2026-12-28
 
 - ⏪ leave dtolnay/rust-toolchain unpinned so it keeps tracking latest stable/nightly
