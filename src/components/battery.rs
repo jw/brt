@@ -95,10 +95,25 @@ impl Component for BatteryComponent<'_> {
             Action::Update(_) => {
                 self.refresh_attempts += 1;
                 if self.manager.is_none() {
-                    self.manager = Some(battery::Manager::new()?);
+                    self.manager = match battery::Manager::new() {
+                        Ok(manager) => Some(manager),
+                        Err(err) => {
+                            error!("Failed to open the battery manager: {err:?}");
+                            self.line = Line::default();
+                            return Ok(None);
+                        }
+                    };
                 }
                 let manager = self.manager.as_ref().unwrap();
-                let battery = match manager.batteries()?.next() {
+                let mut batteries = match manager.batteries() {
+                    Ok(batteries) => batteries,
+                    Err(err) => {
+                        error!("Failed to list batteries: {err:?}");
+                        self.line = Line::default();
+                        return Ok(None);
+                    }
+                };
+                let battery = match batteries.next() {
                     Some(Ok(battery)) => battery,
                     Some(Err(_)) => {
                         error!("Unable to access battery information");
