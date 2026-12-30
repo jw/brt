@@ -67,7 +67,12 @@ impl Component for DebugPanel<'_> {
         let [fps_area, log_area] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
         frame.render_widget(self.fps.widget.clone(), fps_area);
-        frame.render_widget(Paragraph::new(self.log.lines().join("\n")), log_area);
+        let lines = self.log.lines();
+        // `lines()` is oldest-first; show only the tail that fits
+        // `log_area`, otherwise a `Paragraph` with no scroll offset always
+        // renders starting from the *oldest* line, clipping the rest.
+        let visible_lines = lines.len().saturating_sub(log_area.height as usize)..lines.len();
+        frame.render_widget(Paragraph::new(lines[visible_lines].join("\n")), log_area);
         Ok(())
     }
 
@@ -116,6 +121,50 @@ mod tests {
         assert!(
             row1.contains("0.00 ticks/sec, 0.00 FPS"),
             "expected the fps/tick line just under the top border, got {row1:?}"
+        );
+    }
+
+    #[test]
+    fn draw_shows_the_most_recent_log_lines_once_the_buffer_overflows_the_area() {
+        use std::io::Write;
+        let mut log = LogBuffer::new(100);
+        // Write more lines than `log_area` can show, numbered so the most
+        // recent ones are easy to tell apart from the oldest. One
+        // `write_all` call per line: `writeln!` would call `write()` once
+        // per formatted piece (the custom `Write` impl treats each call as
+        // its own line), splitting "line N" across several buffer entries.
+        for n in 1..=12 {
+            log.write_all(format!("line {n}\n").as_bytes()).unwrap();
+        }
+        let mut panel = DebugPanel {
+            visible: true,
+            log,
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, DEBUG_PANEL_HEIGHT)).unwrap();
+
+        terminal
+            .draw(|frame| panel.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        // `log_area` sits inside the bordered block: global rows 2..8
+        // (row 0 is the top border, row 1 is the fps/tick line, row 8 is
+        // the bottom border), and columns 1..39 (0 and 39 are the side
+        // borders).
+        let rendered: Vec<String> = (2..DEBUG_PANEL_HEIGHT - 1)
+            .map(|y| {
+                (1..39)
+                    .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect();
+        let expected: Vec<String> = (7..=12).map(|n| format!("line {n}")).collect();
+        assert_eq!(
+            rendered, expected,
+            "expected the 6 most recent lines (7..=12), oldest first, not the oldest 6"
         );
     }
 

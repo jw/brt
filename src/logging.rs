@@ -83,7 +83,7 @@ pub fn init(debug: bool) -> Result<()> {
 pub struct LogBuffer(Arc<Mutex<VecDeque<String>>>);
 
 impl LogBuffer {
-    fn new(capacity: usize) -> Self {
+    pub(crate) fn new(capacity: usize) -> Self {
         Self(Arc::new(Mutex::new(VecDeque::with_capacity(capacity))))
     }
 
