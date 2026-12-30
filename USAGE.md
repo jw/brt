@@ -10,7 +10,7 @@ cargo install brt
 brt
 ```
 
-Quit with `q`, `Ctrl-c` or `Ctrl-d`.
+Quit with `q`, `Ctrl-c`, `Ctrl-d` or `Ctrl-q`.
 
 ## Command-line options
 
@@ -37,7 +37,7 @@ is an interval in *milliseconds*: `--update-rate 2` is the same as
 
 | Key | Action |
 |---|---|
-| `q`, `Ctrl-c`, `Ctrl-d` | Quit |
+| `q`, `Ctrl-c`, `Ctrl-d`, `Ctrl-q` | Quit |
 | `Ctrl-z` | Suspend to the shell; resume with `fg` (not on Windows) |
 | `Up` / `Down` | Move the process selection one row |
 | `PageUp` / `PageDown` | Move the process selection one page |

@@ -9,6 +9,7 @@ move_highlight_color = "yellow"
 
 [keybindings.home]
 "<q>" = "Quit"
+"<Ctrl-q>" = "Quit"
 "<Ctrl-d>" = "Quit"
 "<Ctrl-c>" = "Quit"
 "<Ctrl-z>" = "Suspend"
