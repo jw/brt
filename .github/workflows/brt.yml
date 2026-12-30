@@ -51,7 +51,7 @@ jobs:
         uses: taiki-e/install-action@49cddd515c5e883423e3b191d94da95b470e907d # cargo-make
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Run cargo make clippy-all
+      - name: Run cargo make clippy
         run: cargo make clippy
 
   coverage:
