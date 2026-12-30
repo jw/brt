@@ -35,10 +35,10 @@ fn adjust_update_interval_ms(current_ms: u64, delta_ms: i64) -> u64 {
 
 pub struct App {
     config: Config,
-    tick_rate: f64,
-    frame_rate: f64,
-    update_rate: f64,
-    update_interval_ms: u64,
+    /// The app's clock rates, set once at construction from the CLI/config
+    /// and mostly just threaded through to [`Tui`]'s own
+    /// `tick_rate()`/`frame_rate()`/`update_rate()` (issue #106).
+    rates: Rates,
     /// The 6 top-level components, indexed by their number (matching each
     /// one's title, e.g. `2` for "²mem"): `0`=menu, `1`=cpu, `2`=mem,
     /// `3`=disk, `4`=processes, `5`=debug. One container for both
@@ -49,16 +49,12 @@ pub struct App {
     /// Shown in place of the table once every movable row is hidden; see
     /// `no_table_visible`.
     about: AboutComponent,
-    /// Numbers (from each component's title, e.g. `2` for "²mem") currently
-    /// toggled off by [`Action::ToggleComponent`]; checked in `render`.
-    hidden_components: HashSet<u8>,
-    /// Top-to-bottom stacking order of the 4 movable rows; starts from
-    /// [`crate::config::AppConfig::component_order`], changed by
-    /// [`Action::MoveComponentUp`]/[`Action::MoveComponentDown`] while
-    /// [`Mode::Move`] is active.
-    component_order: Vec<u8>,
-    /// The row number currently picked up in [`Mode::Move`], if any.
-    moving: Option<u8>,
+    /// Where the 4 movable rows currently stand: which are hidden, their
+    /// top-to-bottom order, and which (if any) is picked up in
+    /// [`Mode::Move`] — grouped together since `handle_actions`' move-mode
+    /// handling and `render`'s layout pass read/write all three in lockstep
+    /// (issue #106).
+    rows: RowArrangement,
     should_quit: bool,
     should_suspend: bool,
     mode: Mode,
@@ -79,14 +75,124 @@ pub enum Mode {
     Filter,
 }
 
-impl App {
-    pub fn new(tick_rate: f64, frame_rate: f64, update_rate: f64, config: Config) -> Result<Self> {
-        let (action_tx, action_rx) = mpsc::unbounded_channel();
-        Ok(Self {
+/// Which of the 4 movable rows (numbers 1..=4) are hidden, their
+/// top-to-bottom stacking order, and which one (if any) is currently
+/// picked up for reordering in [`Mode::Move`].
+#[derive(Debug, Clone, Default)]
+struct RowArrangement {
+    /// Numbers (from each component's title, e.g. `2` for "²mem") currently
+    /// toggled off by [`Action::ToggleComponent`]; checked in `App::render`.
+    hidden: HashSet<u8>,
+    /// Top-to-bottom stacking order of the 4 movable rows; starts from
+    /// [`crate::config::AppConfig::component_order`], changed by
+    /// [`Self::move_up`]/[`Self::move_down`] while [`Mode::Move`] is active.
+    order: Vec<u8>,
+    /// The row number currently picked up in [`Mode::Move`], if any.
+    moving: Option<u8>,
+}
+
+impl RowArrangement {
+    fn new(order: Vec<u8>) -> Self {
+        Self {
+            hidden: HashSet::new(),
+            order,
+            moving: None,
+        }
+    }
+
+    fn hidden(&self) -> &HashSet<u8> {
+        &self.hidden
+    }
+
+    fn is_hidden(&self, number: u8) -> bool {
+        self.hidden.contains(&number)
+    }
+
+    /// Toggles `number` hidden/shown.
+    fn toggle_hidden(&mut self, number: u8) {
+        if !self.hidden.remove(&number) {
+            self.hidden.insert(number);
+        }
+    }
+
+    fn order(&self) -> &[u8] {
+        &self.order
+    }
+
+    #[cfg(test)]
+    fn moving(&self) -> Option<u8> {
+        self.moving
+    }
+
+    /// Picks `number` up for [`Mode::Move`]'s reordering, unless it's
+    /// hidden — there's nothing to pick up and move for a row that isn't
+    /// shown.
+    fn pick_up(&mut self, number: u8) {
+        if !self.is_hidden(number) {
+            self.moving = Some(number);
+        }
+    }
+
+    /// Puts down whatever's currently picked up, if anything.
+    fn put_down(&mut self) {
+        self.moving = None;
+    }
+
+    /// Moves the currently picked-up row one slot up (a no-op when nothing
+    /// is picked up).
+    fn move_up(&mut self) {
+        if let Some(number) = self.moving {
+            shift_component(&mut self.order, number, -1);
+        }
+    }
+
+    /// Moves the currently picked-up row one slot down (a no-op when
+    /// nothing is picked up).
+    fn move_down(&mut self) {
+        if let Some(number) = self.moving {
+            shift_component(&mut self.order, number, 1);
+        }
+    }
+
+    /// True once every one of the 4 movable rows is hidden — i.e. there's
+    /// no table left on screen, and the about screen should take over
+    /// instead.
+    fn no_table_visible(&self) -> bool {
+        no_table_visible(&self.hidden)
+    }
+}
+
+/// The app's clock rates: ticks (internal bookkeeping), frames (screen
+/// redraws), and updates (data refreshes) per second, plus the refresh
+/// interval in milliseconds `Action::IncreaseUpdateInterval`/
+/// `DecreaseUpdateInterval` adjust. Grouped together since all 4 are set
+/// once at construction from the CLI/config and threaded straight
+/// through to [`Tui`]'s own setters, rather than being independently
+/// manipulated.
+#[derive(Debug, Clone, Copy)]
+struct Rates {
+    tick_rate: f64,
+    frame_rate: f64,
+    update_rate: f64,
+    update_interval_ms: u64,
+}
+
+impl Rates {
+    fn new(tick_rate: f64, frame_rate: f64, update_rate: f64) -> Self {
+        Self {
             tick_rate,
             frame_rate,
             update_rate,
             update_interval_ms: (1000.0 / update_rate).round() as u64,
+        }
+    }
+}
+
+impl App {
+    pub fn new(tick_rate: f64, frame_rate: f64, update_rate: f64, config: Config) -> Result<Self> {
+        let (action_tx, action_rx) = mpsc::unbounded_channel();
+        Ok(Self {
+            rates: Rates::new(tick_rate, frame_rate, update_rate),
             components: [
                 Box::new(MenuBar::default()),
                 Box::new(CpuComponent::default()),
@@ -96,9 +202,7 @@ impl App {
                 Box::new(DebugPanel::default()),
             ],
             about: AboutComponent,
-            hidden_components: HashSet::new(),
-            component_order: config.config.component_order.clone(),
-            moving: None,
+            rows: RowArrangement::new(config.config.component_order.clone()),
             should_quit: false,
             should_suspend: false,
             config,
@@ -112,12 +216,12 @@ impl App {
     pub async fn run(&mut self) -> Result<()> {
         let mut tui = Tui::new()?
             // .mouse(true) // uncomment this line to enable mouse support
-            .tick_rate(self.tick_rate)
-            .frame_rate(self.frame_rate)
-            .update_rate(self.update_rate);
+            .tick_rate(self.rates.tick_rate)
+            .frame_rate(self.rates.frame_rate)
+            .update_rate(self.rates.update_rate);
         tui.enter()?;
         self.action_tx
-            .send(Action::UpdateIntervalChanged(self.update_interval_ms))?;
+            .send(Action::UpdateIntervalChanged(self.rates.update_interval_ms))?;
 
         let action_tx = self.action_tx.clone();
         for component in self.components_mut() {
@@ -249,51 +353,34 @@ impl App {
                 Action::ClearScreen => tui.clear()?,
                 Action::Resize(w, h) => self.handle_resize(tui, w, h)?,
                 Action::Render => self.render(tui)?,
-                Action::ToggleComponent(number) => {
-                    if !self.hidden_components.remove(&number) {
-                        self.hidden_components.insert(number);
-                    }
-                }
+                Action::ToggleComponent(number) => self.rows.toggle_hidden(number),
                 Action::EnterMoveMode => {
                     self.mode = Mode::Move;
-                    self.moving = None;
+                    self.rows.put_down();
                 }
                 Action::EnterFilterMode => self.mode = Mode::Filter,
                 Action::ConfirmFilter | Action::CancelFilter => self.mode = Mode::Home,
                 Action::ExitMoveMode => {
                     self.mode = Mode::Home;
-                    self.moving = None;
-                    if let Err(err) = save_component_order(&self.component_order, &get_config_dir())
-                    {
+                    self.rows.put_down();
+                    if let Err(err) = save_component_order(self.rows.order(), &get_config_dir()) {
                         warn!("Failed to save component_order to brt.toml: {err}");
                     }
                 }
-                Action::PickComponent(number) => {
-                    if !self.hidden_components.contains(&number) {
-                        self.moving = Some(number);
-                    }
-                }
-                Action::MoveComponentUp => {
-                    if let Some(number) = self.moving {
-                        shift_component(&mut self.component_order, number, -1);
-                    }
-                }
-                Action::MoveComponentDown => {
-                    if let Some(number) = self.moving {
-                        shift_component(&mut self.component_order, number, 1);
-                    }
-                }
+                Action::PickComponent(number) => self.rows.pick_up(number),
+                Action::MoveComponentUp => self.rows.move_up(),
+                Action::MoveComponentDown => self.rows.move_down(),
                 Action::IncreaseUpdateInterval | Action::DecreaseUpdateInterval => {
                     let delta = if action == Action::IncreaseUpdateInterval {
                         UPDATE_INTERVAL_STEP_MS
                     } else {
                         -UPDATE_INTERVAL_STEP_MS
                     };
-                    self.update_interval_ms =
-                        adjust_update_interval_ms(self.update_interval_ms, delta);
-                    tui.set_update_rate(1000.0 / self.update_interval_ms as f64);
+                    self.rates.update_interval_ms =
+                        adjust_update_interval_ms(self.rates.update_interval_ms, delta);
+                    tui.set_update_rate(1000.0 / self.rates.update_interval_ms as f64);
                     self.action_tx
-                        .send(Action::UpdateIntervalChanged(self.update_interval_ms))?;
+                        .send(Action::UpdateIntervalChanged(self.rates.update_interval_ms))?;
                 }
                 _ => {}
             }
@@ -323,10 +410,10 @@ impl App {
             // The 4 movable rows in `component_order`'s sequence, then
             // debug(5) and the menu bar(0), which are never reordered.
             let order: [u8; 6] = [
-                self.component_order[0],
-                self.component_order[1],
-                self.component_order[2],
-                self.component_order[3],
+                self.rows.order()[0],
+                self.rows.order()[1],
+                self.rows.order()[2],
+                self.rows.order()[3],
                 5,
                 0,
             ];
@@ -334,7 +421,7 @@ impl App {
             // the about screen instead of leaving it collapsed to zero (see
             // `no_table_visible`'s doc comment for why that would otherwise
             // strand the menu bar near the top of the screen).
-            let no_table = no_table_visible(&self.hidden_components);
+            let no_table = self.rows.no_table_visible();
             let sizes: [RowSize; 6] = order.map(|number| {
                 if no_table && number == order[0] {
                     return RowSize {
@@ -344,7 +431,7 @@ impl App {
                     };
                 }
                 let natural = self.components[number as usize].row_size();
-                effective_row_size(&self.hidden_components, number, natural)
+                effective_row_size(self.rows.hidden(), number, natural)
             });
             let areas = layout_rows(frame.area(), sizes);
             for (slot, area) in areas.into_iter().enumerate() {
@@ -355,7 +442,7 @@ impl App {
                     }
                     continue;
                 }
-                if self.hidden_components.contains(&number) {
+                if self.rows.is_hidden(number) {
                     continue;
                 }
                 if let Err(err) = self.components[number as usize].draw(frame, area) {
@@ -515,10 +602,10 @@ mod tests {
     #[tokio::test]
     async fn new_computes_update_interval_ms_from_the_update_rate() {
         let evenly = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
-        assert_eq!(evenly.update_interval_ms, 200);
+        assert_eq!(evenly.rates.update_interval_ms, 200);
 
         let rounded = App::new(4.0, 60.0, 3.0, Config::default()).unwrap();
-        assert_eq!(rounded.update_interval_ms, 333);
+        assert_eq!(rounded.rates.update_interval_ms, 333);
     }
 
     #[tokio::test]
@@ -663,7 +750,7 @@ mod tests {
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert!(app.hidden_components.contains(&2));
+        assert!(app.rows.is_hidden(2));
     }
 
     #[tokio::test]
@@ -672,12 +759,12 @@ mod tests {
         let mut tui = Tui::new_for_test().unwrap();
         app.action_tx.send(Action::ToggleComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert!(app.hidden_components.contains(&2));
+        assert!(app.rows.is_hidden(2));
 
         app.action_tx.send(Action::ToggleComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
 
-        assert!(!app.hidden_components.contains(&2));
+        assert!(!app.rows.is_hidden(2));
     }
 
     #[tokio::test]
@@ -688,7 +775,7 @@ mod tests {
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert!(!app.hidden_components.contains(&1));
+        assert!(!app.rows.is_hidden(1));
     }
 
     #[tokio::test]
@@ -699,16 +786,16 @@ mod tests {
         for number in [1, 2, 3] {
             app.action_tx.send(Action::ToggleComponent(number)).unwrap();
             app.handle_actions(&mut tui).unwrap();
-            assert!(!no_table_visible(&app.hidden_components));
+            assert!(!app.rows.no_table_visible());
         }
 
         app.action_tx.send(Action::ToggleComponent(4)).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert!(no_table_visible(&app.hidden_components));
+        assert!(app.rows.no_table_visible());
 
         app.action_tx.send(Action::ToggleComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert!(!no_table_visible(&app.hidden_components));
+        assert!(!app.rows.no_table_visible());
     }
 
     #[tokio::test]
@@ -730,13 +817,13 @@ mod tests {
         app.action_tx.send(Action::EnterMoveMode).unwrap();
         app.action_tx.send(Action::PickComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert_eq!(app.moving, Some(2));
+        assert_eq!(app.rows.moving(), Some(2));
 
         app.action_tx.send(Action::ExitMoveMode).unwrap();
         app.handle_actions(&mut tui).unwrap();
 
         assert_eq!(app.mode, Mode::Home);
-        assert_eq!(app.moving, None);
+        assert_eq!(app.rows.moving(), None);
     }
 
     #[tokio::test]
@@ -867,7 +954,7 @@ mod tests {
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert_eq!(app.moving, None);
+        assert_eq!(app.rows.moving(), None);
     }
 
     #[tokio::test]
@@ -878,49 +965,49 @@ mod tests {
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert_eq!(app.moving, Some(3));
+        assert_eq!(app.rows.moving(), Some(3));
     }
 
     #[tokio::test]
     async fn handle_actions_move_component_up_is_a_no_op_when_nothing_is_picked() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
-        let before = app.component_order.clone();
+        let before = app.rows.order().to_vec();
         app.action_tx.send(Action::MoveComponentUp).unwrap();
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert_eq!(app.component_order, before);
+        assert_eq!(app.rows.order(), before);
     }
 
     #[tokio::test]
     async fn handle_actions_move_component_up_and_down_shift_the_picked_component() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
-        assert_eq!(app.component_order, vec![1, 2, 3, 4]);
+        assert_eq!(app.rows.order(), vec![1, 2, 3, 4]);
         app.action_tx.send(Action::PickComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
 
         app.action_tx.send(Action::MoveComponentUp).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert_eq!(app.component_order, vec![2, 1, 3, 4]);
+        assert_eq!(app.rows.order(), vec![2, 1, 3, 4]);
 
         app.action_tx.send(Action::MoveComponentDown).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert_eq!(app.component_order, vec![1, 2, 3, 4]);
+        assert_eq!(app.rows.order(), vec![1, 2, 3, 4]);
     }
 
     #[tokio::test]
     async fn handle_actions_increase_update_interval_steps_up_the_interval() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
-        let before = app.update_interval_ms;
+        let before = app.rates.update_interval_ms;
         app.action_tx.send(Action::IncreaseUpdateInterval).unwrap();
 
         app.handle_actions(&mut tui).unwrap();
 
         assert_eq!(
-            app.update_interval_ms,
+            app.rates.update_interval_ms,
             before + UPDATE_INTERVAL_STEP_MS as u64
         );
     }
@@ -929,13 +1016,13 @@ mod tests {
     async fn handle_actions_decrease_update_interval_does_not_go_below_the_floor() {
         let update_rate = 1000.0 / MIN_UPDATE_INTERVAL_MS as f64;
         let mut app = App::new(4.0, 60.0, update_rate, Config::default()).unwrap();
-        assert_eq!(app.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
+        assert_eq!(app.rates.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
         let mut tui = Tui::new_for_test().unwrap();
         app.action_tx.send(Action::DecreaseUpdateInterval).unwrap();
 
         app.handle_actions(&mut tui).unwrap();
 
-        assert_eq!(app.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
+        assert_eq!(app.rates.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
     }
 
     // `Action::ClearScreen`, `Action::Render`, and `Action::Resize` aren't
@@ -1042,6 +1129,98 @@ mod tests {
         shift_component(&mut order, 9, 1);
 
         assert_eq!(order, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn row_arrangement_new_starts_with_nothing_hidden_or_picked_up() {
+        let rows = RowArrangement::new(vec![1, 2, 3, 4]);
+
+        assert_eq!(rows.order(), [1, 2, 3, 4]);
+        assert_eq!(rows.moving(), None);
+        assert!(!rows.is_hidden(1));
+    }
+
+    #[test]
+    fn row_arrangement_toggle_hidden_flips_back_and_forth() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+
+        rows.toggle_hidden(2);
+        assert!(rows.is_hidden(2));
+
+        rows.toggle_hidden(2);
+        assert!(!rows.is_hidden(2));
+    }
+
+    #[test]
+    fn row_arrangement_pick_up_ignores_a_hidden_row() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        rows.toggle_hidden(3);
+
+        rows.pick_up(3);
+
+        assert_eq!(rows.moving(), None);
+    }
+
+    #[test]
+    fn row_arrangement_pick_up_then_put_down() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+
+        rows.pick_up(2);
+        assert_eq!(rows.moving(), Some(2));
+
+        rows.put_down();
+        assert_eq!(rows.moving(), None);
+    }
+
+    #[test]
+    fn row_arrangement_move_up_and_down_shift_the_picked_row() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        rows.pick_up(2);
+
+        rows.move_up();
+        assert_eq!(rows.order(), [2, 1, 3, 4]);
+
+        rows.move_down();
+        assert_eq!(rows.order(), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn row_arrangement_move_up_is_a_no_op_when_nothing_is_picked_up() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+
+        rows.move_up();
+
+        assert_eq!(rows.order(), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn row_arrangement_no_table_visible_once_all_4_rows_are_hidden() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        assert!(!rows.no_table_visible());
+
+        for number in 1..=4 {
+            rows.toggle_hidden(number);
+        }
+
+        assert!(rows.no_table_visible());
+    }
+
+    #[test]
+    fn rates_new_computes_update_interval_ms_from_the_update_rate() {
+        let evenly = Rates::new(4.0, 60.0, 5.0);
+        assert_eq!(evenly.update_interval_ms, 200);
+
+        let rounded = Rates::new(4.0, 60.0, 3.0);
+        assert_eq!(rounded.update_interval_ms, 333);
+    }
+
+    #[test]
+    fn rates_new_keeps_tick_and_frame_rate_as_given() {
+        let rates = Rates::new(4.0, 60.0, 5.0);
+
+        assert_eq!(rates.tick_rate, 4.0);
+        assert_eq!(rates.frame_rate, 60.0);
+        assert_eq!(rates.update_rate, 5.0);
     }
 
     #[test]
