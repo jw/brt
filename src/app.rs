@@ -183,7 +183,7 @@ impl Rates {
             tick_rate,
             frame_rate,
             update_rate,
-            update_interval_ms: (1000.0 / update_rate).round() as u64,
+            update_interval_ms: ((1000.0 / update_rate).round() as u64).max(MIN_UPDATE_INTERVAL_MS),
         }
     }
 }
@@ -1212,6 +1212,13 @@ mod tests {
 
         let rounded = Rates::new(4.0, 60.0, 3.0);
         assert_eq!(rounded.update_interval_ms, 333);
+    }
+
+    #[test]
+    fn rates_new_clamps_update_interval_ms_to_the_floor_for_an_update_rate_above_2000() {
+        let rates = Rates::new(4.0, 60.0, 3000.0);
+
+        assert_eq!(rates.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
     }
 
     #[test]
