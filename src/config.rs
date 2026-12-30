@@ -371,7 +371,7 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
     }
     let raw = if !raw.contains("><") {
         let raw = raw.strip_prefix('<').unwrap_or(raw);
-        let raw = raw.strip_prefix('>').unwrap_or(raw);
+        let raw = raw.strip_suffix('>').unwrap_or(raw);
         raw
     } else {
         raw
@@ -945,6 +945,34 @@ mod tests {
             parse_key_event("ctrl-shift-enter").unwrap(),
             KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL | KeyModifiers::SHIFT)
         );
+    }
+
+    #[test]
+    fn parse_key_sequence_parses_a_single_key() {
+        assert_eq!(
+            parse_key_sequence("<q>").unwrap(),
+            vec![KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty())]
+        );
+    }
+
+    #[test]
+    fn parse_key_sequence_parses_a_single_modified_key() {
+        assert_eq!(
+            parse_key_sequence("<Ctrl-c>").unwrap(),
+            vec![KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)]
+        );
+    }
+
+    #[test]
+    fn parse_key_sequence_parses_a_multi_key_combo() {
+        let g = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::empty());
+
+        assert_eq!(parse_key_sequence("<g><g>").unwrap(), vec![g, g]);
+    }
+
+    #[test]
+    fn parse_key_sequence_rejects_mismatched_angle_brackets() {
+        assert!(parse_key_sequence("<q").is_err());
     }
 
     #[test]
