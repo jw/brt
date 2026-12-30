@@ -1,7 +1,7 @@
 use super::battery::BatteryComponent;
 use super::{highlighted_key, Component};
 use crate::action::Action;
-use crate::app::no_table_visible;
+use crate::app::{no_table_visible, Mode};
 use chrono::{DateTime, Local};
 use color_eyre::Result;
 use ratatui::prelude::*;
@@ -25,6 +25,11 @@ enum MoveHint {
 /// move-mode hint while moving.
 #[derive(Default)]
 pub struct MenuBar<'a> {
+    /// Mirrors [`crate::app::App`]'s own `mode`, via the same broadcast
+    /// [`Action`]s `move_hint` already reacts to plus
+    /// `Action::EnterFilterMode`/`ConfirmFilter`/`CancelFilter`; shown as a
+    /// MENU/MOVE/FILTER label alongside the existing menu items/move hint.
+    mode: Mode,
     /// What to show in place of the usual menu items while move mode is active.
     move_hint: MoveHint,
     /// Mirrors [`crate::app::App`]'s own `hidden_components`, tracked here
@@ -43,13 +48,21 @@ pub struct MenuBar<'a> {
 impl Component for MenuBar<'_> {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
-            Action::EnterMoveMode => self.move_hint = MoveHint::Picking,
+            Action::EnterMoveMode => {
+                self.move_hint = MoveHint::Picking;
+                self.mode = Mode::Move;
+            }
             Action::PickComponent(number) => {
                 if !self.hidden_components.contains(&number) {
                     self.move_hint = MoveHint::Moving(number);
                 }
             }
-            Action::ExitMoveMode => self.move_hint = MoveHint::Hidden,
+            Action::ExitMoveMode => {
+                self.move_hint = MoveHint::Hidden;
+                self.mode = Mode::Home;
+            }
+            Action::EnterFilterMode => self.mode = Mode::Filter,
+            Action::ConfirmFilter | Action::CancelFilter => self.mode = Mode::Home,
             Action::ToggleComponent(number) if !self.hidden_components.remove(&number) => {
                 self.hidden_components.insert(number);
             }
@@ -67,25 +80,40 @@ impl Component for MenuBar<'_> {
         // No border, so `title_top` just places left/center/right text on
         // the row itself (titles don't require borders); same technique
         // `cpu.rs` used for its own top border.
-        let block = match move_hint_text(self.move_hint, &self.hidden_components) {
-            Some(hint) => Block::default().title_top(Line::raw(hint).alignment(Alignment::Left)),
+        let hint = move_hint_text(self.move_hint, &self.hidden_components);
+        let left_line = match &hint {
+            Some(hint) => Line::raw(format!("{} | {hint}", mode_label(self.mode))),
             None => {
-                let time_text = self.time.format("%H:%M:%S%.3f").to_string();
-                Block::default()
-                    .title_top(
-                        menu_line(no_table_visible(&self.hidden_components))
-                            .alignment(Alignment::Left),
-                    )
-                    .title_top(Line::raw(time_text).alignment(Alignment::Center))
-                    .title_top(
-                        right_title(&self.battery.line, self.update_interval_ms)
-                            .alignment(Alignment::Right),
-                    )
+                let mut spans = vec![Span::raw(format!("{} | ", mode_label(self.mode)))];
+                spans.extend(menu_line(no_table_visible(&self.hidden_components)).spans);
+                Line::from(spans)
             }
+        };
+        let block = if hint.is_some() {
+            Block::default().title_top(left_line.alignment(Alignment::Left))
+        } else {
+            let time_text = self.time.format("%H:%M:%S%.3f").to_string();
+            Block::default()
+                .title_top(left_line.alignment(Alignment::Left))
+                .title_top(Line::raw(time_text).alignment(Alignment::Center))
+                .title_top(
+                    right_title(&self.battery.line, self.update_interval_ms)
+                        .alignment(Alignment::Right),
+                )
         };
         frame.render_widget(Paragraph::new("").block(block), area);
 
         Ok(())
+    }
+}
+
+/// The MENU/MOVE/FILTER label shown at the start of the menu bar's left
+/// slot, alongside (not instead of) the existing menu items/move hint.
+fn mode_label(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Home => "MENU",
+        Mode::Move => "MOVE",
+        Mode::Filter => "FILTER",
     }
 }
 
@@ -150,6 +178,61 @@ mod tests {
     }
 
     #[test]
+    fn mode_defaults_to_home() {
+        let menu = MenuBar::default();
+
+        assert_eq!(menu.mode, Mode::Home);
+    }
+
+    #[test]
+    fn entering_move_mode_sets_mode_to_move() {
+        let mut menu = MenuBar::default();
+
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        assert_eq!(menu.mode, Mode::Move);
+    }
+
+    #[test]
+    fn exiting_move_mode_sets_mode_back_to_home() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        menu.update(Action::ExitMoveMode).unwrap();
+
+        assert_eq!(menu.mode, Mode::Home);
+    }
+
+    #[test]
+    fn entering_filter_mode_sets_mode_to_filter() {
+        let mut menu = MenuBar::default();
+
+        menu.update(Action::EnterFilterMode).unwrap();
+
+        assert_eq!(menu.mode, Mode::Filter);
+    }
+
+    #[test]
+    fn confirming_filter_sets_mode_back_to_home() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterFilterMode).unwrap();
+
+        menu.update(Action::ConfirmFilter).unwrap();
+
+        assert_eq!(menu.mode, Mode::Home);
+    }
+
+    #[test]
+    fn canceling_filter_sets_mode_back_to_home() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterFilterMode).unwrap();
+
+        menu.update(Action::CancelFilter).unwrap();
+
+        assert_eq!(menu.mode, Mode::Home);
+    }
+
+    #[test]
     fn entering_move_mode_shows_the_picking_hint() {
         let mut menu = MenuBar::default();
 
@@ -191,6 +274,67 @@ mod tests {
     }
 
     #[test]
+    fn draw_renders_the_menu_label_in_the_normal_menu_state() {
+        let mut menu = MenuBar::default();
+        // Wide enough that the centered clock doesn't overlap the
+        // mode-label-prefixed menu items.
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..100)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("MENU | Options | Help | Move | Quit"),
+            "expected the MENU label before the menu items, got {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_move_label_during_move_mode() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+        menu.update(Action::PickComponent(2)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..60)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("MOVE | move 2: ↑↓ reorder · m/esc done"),
+            "expected the MOVE label before the move hint, got {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_filter_label_during_filter_mode() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterFilterMode).unwrap();
+        // Wide enough that the centered clock doesn't overlap the
+        // mode-label-prefixed menu items.
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let rendered: String = (0..100)
+            .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
+            .collect();
+        assert!(
+            rendered.starts_with("FILTER | Options | Help | Move | Quit"),
+            "expected the FILTER label before the menu items, got {rendered:?}"
+        );
+    }
+
+    #[test]
     fn draw_renders_the_moving_hint_text_in_the_menu_row() {
         let mut menu = MenuBar::default();
         menu.update(Action::EnterMoveMode).unwrap();
@@ -205,8 +349,8 @@ mod tests {
             .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
             .collect();
         assert!(
-            rendered.starts_with("move 2: ↑↓ reorder · m/esc done"),
-            "expected the move hint at the start of the row, got {rendered:?}"
+            rendered.starts_with("MOVE | move 2: ↑↓ reorder · m/esc done"),
+            "expected the mode label and move hint at the start of the row, got {rendered:?}"
         );
     }
 
@@ -225,7 +369,7 @@ mod tests {
             .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
             .collect();
         assert!(
-            rendered.starts_with("move: [1, 2, 4] pick a row · m/esc cancel"),
+            rendered.starts_with("MOVE | move: [1, 2, 4] pick a row · m/esc cancel"),
             "expected only the visible rows listed, got {rendered:?}"
         );
     }
@@ -236,14 +380,16 @@ mod tests {
         for number in 1..=4 {
             menu.update(Action::ToggleComponent(number)).unwrap();
         }
-        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
+        // Wide enough that the centered clock doesn't overlap the
+        // mode-label-prefixed menu items.
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
 
         terminal
             .draw(|frame| menu.draw(frame, frame.area()).unwrap())
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        for x in [17u16, 18, 19, 20] {
+        for x in [24u16, 25, 26, 27] {
             assert_eq!(
                 buffer.cell((x, 0)).unwrap().fg,
                 Color::DarkGray,
@@ -319,22 +465,22 @@ mod tests {
     fn draw_renders_the_menu_items_with_their_key_letters_in_red() {
         let mut menu = MenuBar::default();
         // Wide enough that the centered clock (added alongside the
-        // left-aligned menu items) doesn't overlap "Move | Quit".
-        let mut terminal = Terminal::new(TestBackend::new(80, 1)).unwrap();
+        // mode-label-prefixed menu items) doesn't overlap "Move | Quit".
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
 
         terminal
             .draw(|frame| menu.draw(frame, frame.area()).unwrap())
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        let rendered: String = (0..80)
+        let rendered: String = (0..100)
             .map(|x| buffer.cell((x, 0)).unwrap().symbol())
             .collect();
         assert!(
-            rendered.starts_with("Options | Help | Move | Quit"),
-            "expected the menu items, got {rendered:?}"
+            rendered.starts_with("MENU | Options | Help | Move | Quit"),
+            "expected the mode label and menu items, got {rendered:?}"
         );
-        for x in [0u16, 10, 17, 24] {
+        for x in [7u16, 17, 24, 31] {
             assert_eq!(
                 buffer.cell((x, 0)).unwrap().fg,
                 Color::Red,
