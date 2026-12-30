@@ -39,12 +39,13 @@ pub struct App {
     frame_rate: f64,
     update_rate: f64,
     update_interval_ms: u64,
-    cpu: CpuComponent,
-    mem: MemComponent,
-    disk: DiskComponent,
-    processes: ProcessesComponent,
-    debug: DebugPanel<'static>,
-    menu: MenuBar<'static>,
+    /// The 6 top-level components, indexed by their number (matching each
+    /// one's title, e.g. `2` for "²mem"): `0`=menu, `1`=cpu, `2`=mem,
+    /// `3`=disk, `4`=processes, `5`=debug. One container for both
+    /// iterating all of them (action dispatch, event broadcast) and
+    /// looking one up by number (`render`'s layout/draw passes), so the
+    /// two no longer have to be kept in sync by hand (issue #109).
+    components: [Box<dyn Component>; 6],
     /// Shown in place of the table once every movable row is hidden; see
     /// `no_table_visible`.
     about: AboutComponent,
@@ -86,12 +87,14 @@ impl App {
             frame_rate,
             update_rate,
             update_interval_ms: (1000.0 / update_rate).round() as u64,
-            cpu: CpuComponent::default(),
-            mem: MemComponent::default(),
-            disk: DiskComponent::default(),
-            processes: ProcessesComponent::default(),
-            debug: DebugPanel::default(),
-            menu: MenuBar::default(),
+            components: [
+                Box::new(MenuBar::default()),
+                Box::new(CpuComponent::default()),
+                Box::new(MemComponent::default()),
+                Box::new(DiskComponent::default()),
+                Box::new(ProcessesComponent::default()),
+                Box::new(DebugPanel::default()),
+            ],
             about: AboutComponent,
             hidden_components: HashSet::new(),
             component_order: config.config.component_order.clone(),
@@ -304,15 +307,8 @@ impl App {
         Ok(())
     }
 
-    fn components_mut(&mut self) -> [&mut dyn Component; 6] {
-        [
-            &mut self.cpu,
-            &mut self.mem,
-            &mut self.disk,
-            &mut self.processes,
-            &mut self.debug,
-            &mut self.menu,
-        ]
+    fn components_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn Component>> {
+        self.components.iter_mut()
     }
 
     fn handle_resize(&mut self, tui: &mut Tui, w: u16, h: u16) -> Result<()> {
@@ -347,15 +343,7 @@ impl App {
                         percent: 1,
                     };
                 }
-                let natural = match number {
-                    1 => self.cpu.row_size(),
-                    2 => self.mem.row_size(),
-                    3 => self.disk.row_size(),
-                    4 => self.processes.row_size(),
-                    5 => self.debug.row_size(),
-                    0 => self.menu.row_size(),
-                    _ => unreachable!("component_order only ever holds 1..=4"),
-                };
+                let natural = self.components[number as usize].row_size();
                 effective_row_size(&self.hidden_components, number, natural)
             });
             let areas = layout_rows(frame.area(), sizes);
@@ -370,16 +358,7 @@ impl App {
                 if self.hidden_components.contains(&number) {
                     continue;
                 }
-                let component: &mut dyn Component = match number {
-                    1 => &mut self.cpu,
-                    2 => &mut self.mem,
-                    3 => &mut self.disk,
-                    4 => &mut self.processes,
-                    5 => &mut self.debug,
-                    0 => &mut self.menu,
-                    _ => unreachable!(),
-                };
-                if let Err(err) = component.draw(frame, area) {
+                if let Err(err) = self.components[number as usize].draw(frame, area) {
                     let _ = action_tx.send(Action::Error(format!("Failed to draw: {err:?}")));
                 }
             }
