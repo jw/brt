@@ -84,15 +84,21 @@ pub fn init(debug: bool) -> Result<()> {
 /// (`components::debug::DebugPanel`) to display. Reading the log file
 /// instead would mean re-opening and re-reading it every frame.
 #[derive(Clone)]
-pub struct LogBuffer(Arc<Mutex<VecDeque<String>>>);
+pub struct LogBuffer {
+    lines: Arc<Mutex<VecDeque<String>>>,
+    capacity: usize,
+}
 
 impl LogBuffer {
     pub(crate) fn new(capacity: usize) -> Self {
-        Self(Arc::new(Mutex::new(VecDeque::with_capacity(capacity))))
+        Self {
+            lines: Arc::new(Mutex::new(VecDeque::with_capacity(capacity))),
+            capacity,
+        }
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.0.lock().unwrap().iter().cloned().collect()
+        self.lines.lock().unwrap().iter().cloned().collect()
     }
 }
 
@@ -105,9 +111,9 @@ impl Default for LogBuffer {
 impl io::Write for LogBuffer {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let line = String::from_utf8_lossy(buf).trim_end().to_string();
-        let mut lines = self.0.lock().unwrap();
+        let mut lines = self.lines.lock().unwrap();
         lines.push_back(line);
-        while lines.len() > LOG_BUFFER_CAPACITY_LINES {
+        while lines.len() > self.capacity {
             lines.pop_front();
         }
         Ok(buf.len())
@@ -222,5 +228,23 @@ mod tests {
             lines.last(),
             Some(&format!("line {}", LOG_BUFFER_CAPACITY_LINES + 4))
         );
+    }
+
+    #[test]
+    fn write_trims_to_the_instance_s_own_capacity_not_the_global_constant() {
+        let mut buffer = LogBuffer::new(5);
+
+        for i in 0..10 {
+            buffer.write_all(format!("line {i}\n").as_bytes()).unwrap();
+        }
+
+        let lines = buffer.lines();
+        assert_eq!(
+            lines.len(),
+            5,
+            "a LogBuffer::new(5) should trim at 5 lines, not LOG_BUFFER_CAPACITY_LINES"
+        );
+        assert_eq!(lines.first(), Some(&"line 5".to_string()));
+        assert_eq!(lines.last(), Some(&"line 9".to_string()));
     }
 }
