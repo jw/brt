@@ -117,10 +117,15 @@ fn mode_label(mode: Mode) -> &'static str {
     }
 }
 
-/// Combines battery and the update-interval control into one right-aligned title line.
+/// Combines battery and the update-interval control into one right-aligned
+/// title line. `battery_line` is empty when there's no battery to report
+/// (see `battery.rs`'s `Line::default()` cases) — in which case this skips
+/// the leading " | " separator, which would otherwise dangle with nothing
+/// on its left.
 fn right_title<'a>(battery_line: &Line<'a>, update_interval_ms: u64) -> Line<'a> {
     let mut spans = battery_line.spans.clone();
-    spans.push(Span::raw(format!(" | - {update_interval_ms}ms + ")));
+    let separator = if spans.is_empty() { "" } else { " | " };
+    spans.push(Span::raw(format!("{separator}- {update_interval_ms}ms + ")));
     Line::from(spans)
 }
 
@@ -169,6 +174,27 @@ mod tests {
     use super::*;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
+
+    #[test]
+    fn right_title_separates_battery_and_the_update_interval_with_a_pipe() {
+        let battery_line = Line::from("BAT? 96%");
+
+        let title = right_title(&battery_line, 1000);
+
+        let rendered: String = title.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(rendered, "BAT? 96% | - 1000ms + ");
+    }
+
+    #[test]
+    fn right_title_omits_the_leading_pipe_when_there_is_no_battery() {
+        let title = right_title(&Line::default(), 1000);
+
+        let rendered: String = title.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(
+            rendered, "- 1000ms + ",
+            "no battery line should mean no dangling leading \"|\""
+        );
+    }
 
     #[test]
     fn move_hint_defaults_to_hidden() {
