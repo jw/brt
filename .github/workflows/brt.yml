@@ -228,6 +228,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -248,6 +250,7 @@ jobs:
         uses: taiki-e/install-action@d716970af0514da0d27f5d166d43ee3d50e53f5a # cargo-zigbuild
 
       - name: Build and upload binary
+        id: upload
         uses: taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d # v1
         with:
           bin: brt
@@ -256,3 +259,23 @@ jobs:
           checksum: sha256
           ref: refs/tags/${{ needs.release.outputs.version }}
           build-tool: cargo-zigbuild
+
+      # Keyless Sigstore provenance for the uploaded archive, via GitHub's
+      # own OIDC identity — gives each release asset a verifiable
+      # `gh attestation verify` trail back to this workflow run.
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: ${{ steps.upload.outputs.tar }}
+
+      # Scorecard's Signed-Releases check reads release assets, not the
+      # Attestations API, so the bundle has to be attached to the release
+      # itself for the archive to count as signed.
+      - name: Upload provenance bundle to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.release.outputs.version }}" \
+            "${{ steps.attest.outputs.bundle-path }}#${{ steps.upload.outputs.tar }}.sigstore.json" \
+            --clobber
