@@ -376,7 +376,7 @@ impl Drop for Tui {
     fn drop(&mut self) {
         self.cancel();
         if let Err(err) = self.restore_terminal() {
-            error!("Unable to exit Terminal: {:?}", err);
+            error!("Unable to exit Terminal: {err:?}");
         }
     }
 }

@@ -366,7 +366,7 @@ impl App {
                     self.mode = Mode::Home;
                     self.rows.put_down();
                     if let Err(err) = save_component_order(self.rows.order(), &get_config_dir()) {
-                        warn!("Failed to save component_order to brt.toml: {err}");
+                        warn!("Failed to save component_order to brt.toml: {err:?}");
                     }
                 }
                 Action::PickComponent(number) => self.rows.pick_up(number),

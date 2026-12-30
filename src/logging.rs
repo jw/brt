@@ -1,6 +1,10 @@
 //! `tracing` setup: logs to a file always, and additionally into an
 //! in-memory [`LogBuffer`] when running with `--debug`, for the debug
 //! panel to display.
+//!
+//! See `CLAUDE.md`'s "Logging Conventions" section (and `DEVELOPMENT.md`'s
+//! "Logging" section for the fuller rationale) for the level/message-style
+//! rules every `tracing` call site in this crate should follow.
 
 use std::collections::VecDeque;
 use std::io;

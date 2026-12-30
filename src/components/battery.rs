@@ -12,7 +12,7 @@ use color_eyre::Result;
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
-use tracing::{error, warn};
+use tracing::{debug, error};
 
 /// Abstracts opening and reading the OS battery subsystem, so
 /// [`BatteryComponent::update`]'s failure paths (and the happy path's call
@@ -158,7 +158,7 @@ impl Component for BatteryComponent<'_> {
                 match self.source.first_battery() {
                     Ok(Some(reading)) => self.line = line(reading),
                     Ok(None) => {
-                        warn!("Unable to find any batteries");
+                        debug!("Unable to find any batteries");
                         self.line = Line::default();
                     }
                     Err(message) => {
@@ -342,6 +342,27 @@ mod tests {
         battery.update(Action::Update(0)).unwrap();
 
         assert_eq!(battery.line, Line::default());
+    }
+
+    #[test]
+    fn no_battery_found_does_not_log_at_the_default_info_level() {
+        let mut battery = with_source(FakeBatterySource::NoBattery);
+        let log = crate::logging::LogBuffer::new(50);
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            battery.update(Action::Update(0)).unwrap();
+        });
+
+        assert!(
+            log.lines().is_empty(),
+            "a battery-less machine shouldn't log at the default INFO level every tick, got {:?}",
+            log.lines()
+        );
     }
 
     #[test]

@@ -283,16 +283,12 @@ impl ProcessesComponent {
         }
         let location = self.state.selected().unwrap_or(0) as i64;
         let length = self.processes.len() as i64;
-        info!(
-            "Move {} steps in [{}..{}] when current location is {}.",
-            steps, 0, length, location
-        );
         let mut index = location + steps;
         while index < 0 {
             index += length;
         }
         let new_location = (index % length) as usize;
-        info!("New location is {}.", new_location);
+        debug!("Jumped {steps} steps from row {location} to row {new_location} of {length}");
         self.state.select(Some(new_location));
         self.scrollbar_state = self.scrollbar_state.position(new_location);
     }
@@ -408,7 +404,7 @@ pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     let entries = match all_processes() {
         Ok(entries) => entries,
         Err(err) => {
-            error!("Could not get processes: {err:?}");
+            error!("Failed to list processes: {err:?}");
             return None;
         }
     };
@@ -448,7 +444,6 @@ impl Component for ProcessesComponent {
 
     /// Spawns the background scan thread and wires up its channel and shared scan interval.
     fn init(&mut self, _area: Size) -> Result<()> {
-        info!("ProcessesComponent::init start");
         let (thread_tx, thread_rx) = std_mpsc::channel();
         self.rx = Some(thread_rx);
         let scan_interval_ms = Arc::new(AtomicU64::new(self.initial_scan_interval_ms));
@@ -457,7 +452,7 @@ impl Component for ProcessesComponent {
         let _ = thread::spawn(move || {
             processes_thread(thread_tx, scan_interval_ms);
         });
-        info!("ProcessesComponent::init end");
+        info!("Started the process-scan background thread");
         Ok(())
     }
 
@@ -551,7 +546,7 @@ impl Component for ProcessesComponent {
                             processes.reverse();
                         }
                         self.processes = processes;
-                        debug!("Updated {} processes.", self.processes.len());
+                        debug!("Updated {} processes", self.processes.len());
                         self.scrollbar_state =
                             self.scrollbar_state.content_length(self.processes.len());
                         match self.state.selected() {
@@ -1335,6 +1330,27 @@ mod tests {
     }
 
     #[test]
+    fn jump_does_not_log_at_the_default_info_level() {
+        let mut component = component_with_processes(2, 0);
+        let log = crate::logging::LogBuffer::new(50);
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            component.jump(1);
+        });
+
+        assert!(
+            log.lines().is_empty(),
+            "expected a jump to log nothing at the default INFO level, got {:?}",
+            log.lines()
+        );
+    }
+
+    #[test]
     fn action_update_logs_at_debug_level_not_info() {
         let log = crate::logging::LogBuffer::new(50);
         let (tx, rx) = std_mpsc::channel();
@@ -1601,6 +1617,35 @@ mod tests {
                 .unwrap()
                 .load(Ordering::Relaxed),
             2500
+        );
+    }
+
+    #[test]
+    fn init_logs_one_sentence_style_startup_line_instead_of_bare_markers() {
+        let mut component = ProcessesComponent::default();
+        let log = crate::logging::LogBuffer::new(50);
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            component.init(Size::new(0, 0)).unwrap();
+        });
+
+        let lines = log.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Started the process-scan background thread")),
+            "expected a single startup line, got {lines:?}"
+        );
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("init start") || line.contains("init end")),
+            "bare debug markers should be gone, got {lines:?}"
         );
     }
 

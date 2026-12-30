@@ -18,11 +18,11 @@ pub fn init() -> Result<()> {
     eyre_hook.install()?;
     std::panic::set_hook(Box::new(move |panic_info| {
         if let Err(r) = crate::tui::restore_terminal() {
-            error!("Unable to exit Terminal: {:?}", r);
+            error!("Unable to exit Terminal: {r:?}");
         }
 
         let msg = format!("{}", panic_hook.panic_report(panic_info));
-        error!("Error: {}", strip_ansi_escapes::strip_str(msg));
+        error!("{}", strip_ansi_escapes::strip_str(msg));
 
         #[cfg(not(debug_assertions))]
         {

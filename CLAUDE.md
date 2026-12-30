@@ -139,6 +139,30 @@ benchmarking later, not now. When asked, `Action::Update` in
 `src/components/processes.rs` (the per-tick process-list
 refresh/filter/sort path) is the natural first target.
 
+## Logging Conventions
+
+`tracing` call sites (`info!`/`debug!`/`trace!`/`warn!`/`error!`) must
+follow this, not whatever level/wording was convenient when a line was
+written (see issue #115 and `DEVELOPMENT.md`'s "Logging" section for
+the fuller rationale):
+
+- **Level**: `error!` for failures affecting correctness/data loss.
+  `warn!` for recoverable-but-notable conditions — never something that
+  re-fires every tick for an otherwise-normal state (that's `debug!`,
+  however the condition got there). `info!` for infrequent state
+  transitions (startup, config load, mode changes). `debug!`/`trace!`
+  for anything firing every tick/key/frame, or step-by-step internal
+  narration.
+- **Message style**: no trailing period; full sentences, not bare
+  markers like `"Thing::init start"`; captured-identifier format args
+  (`{err:?}`) over positional (`"...{:?}", err`).
+- **Error formatting**: a raw external-crate/std error, or this crate's
+  own `color_eyre::Result`'s `eyre::Report`, logs as `{:?}` (Debug) —
+  for `eyre::Report` specifically, Debug gives the fuller multi-section
+  report, more useful in a log file than Display's one-liner. An
+  already-built `String` message logs as `{}`/`{message}` with no added
+  `"Error: "` prefix (the log level already says `ERROR`).
+
 ## Architecture Decision Records
 
 Non-obvious architectural decisions are recorded under `docs/adr/`, managed with `pyadr` (run via `uvx`). See DEVELOPMENT.md for the workflow.
