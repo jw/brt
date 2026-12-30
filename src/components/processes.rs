@@ -575,8 +575,10 @@ impl Component for ProcessesComponent {
 
     /// Renders the bordered "proc" table, with a right-hand scrollbar.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
-        // used by the PageUp and PageDown action
-        self.height = area.height.saturating_sub(4) as i64;
+        // used by the PageUp and PageDown action; 2 border rows + 1
+        // header row = 3 rows of overhead, matching row_size()'s own
+        // documented 3-row minimum (issue #122).
+        self.height = area.height.saturating_sub(3) as i64;
 
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
@@ -914,6 +916,23 @@ mod tests {
             .unwrap();
 
         assert_eq!(component.initial_scan_interval_ms, 2500);
+    }
+
+    #[test]
+    fn draw_sets_height_to_the_actual_number_of_visible_data_rows() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        // 2 border rows + 1 header row = 3 rows of overhead, matching
+        // row_size()'s own documented 3-row minimum — not 4 (issue #122).
+        assert_eq!(component.height, 7);
     }
 
     #[test]
