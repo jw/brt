@@ -4,6 +4,12 @@
 
 This is going to be btop in rust.
 
+**Linux-only for now.** cpu/mem/processes read Linux's `/proc`
+filesystem directly (the `procfs` crate's own build script refuses to
+compile on anything else); disk and battery already use cross-platform
+crates. A cross-platform rewrite of the `/proc`-based panels is planned,
+but hasn't started — see [#129](https://github.com/jw/brt/issues/129).
+
 [![Crate Badge]][Crate] [![Deps.rs Badge]][Deps.rs] [![OpenSSF Scorecard Badge]][OpenSSF Scorecard] [![Codecov Badge]][Codecov]
 
   <img src="https://github.com/jw/brt/blob/main/docs/screenshots/screenshot-0.14.2.png?raw=true" 

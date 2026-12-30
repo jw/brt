@@ -3,6 +3,10 @@ name = "brt"
 version = "0.15.0"
 authors = ["Jan Willems <jw@elevenbits.com>"]
 keywords = ["terminal", "btop"]
+# Linux-only for now (see the `procfs` dependency's comment below).
+# crates.io has no narrower "os::linux-apis" category; "os::unix-apis" is
+# the closest fit (and what `procfs` itself uses).
+categories = ["command-line-utilities", "os::unix-apis"]
 repository = "https://github.com/jw/brt"
 documentation = "https://github.com/jw/brt/blob/main/USAGE.md"
 readme = "README.md"
@@ -55,6 +59,11 @@ tracing-error = "0.2.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "serde"] }
 chrono = "0.4.45"
 battery = "0.7.8"
+# `procfs` reads Linux's /proc directly for cpu.rs/mem.rs/processes.rs;
+# its own build script refuses to compile on anything but Linux/Android/
+# L4Re, which is why brt is Linux-only for now (see issue #119/#129) —
+# `uzers` (process user-name lookups) is Unix-only too, though not quite
+# as narrow (it also covers macOS/BSD).
 procfs = "0.18.0"
 uzers = "0.12.2"
 humansize = "2.1.3"
