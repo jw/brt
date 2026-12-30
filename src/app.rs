@@ -12,6 +12,7 @@ use crate::components::debug::DebugPanel;
 use crate::components::disk::DiskComponent;
 use crate::components::mem::MemComponent;
 use crate::components::menu::MenuBar;
+use crate::components::net::NetComponent;
 use crate::components::processes::ProcessesComponent;
 use crate::{
     action::Action,
@@ -39,17 +40,17 @@ pub struct App {
     /// and mostly just threaded through to [`Tui`]'s own
     /// `tick_rate()`/`frame_rate()`/`update_rate()` (issue #106).
     rates: Rates,
-    /// The 6 top-level components, indexed by their number (matching each
+    /// The 7 top-level components, indexed by their number (matching each
     /// one's title, e.g. `2` for "²mem"): `0`=menu, `1`=cpu, `2`=mem,
-    /// `3`=disk, `4`=processes, `5`=debug. One container for both
+    /// `3`=disk, `4`=net, `5`=processes, `6`=debug. One container for both
     /// iterating all of them (action dispatch, event broadcast) and
     /// looking one up by number (`render`'s layout/draw passes), so the
     /// two no longer have to be kept in sync by hand (issue #109).
-    components: [Box<dyn Component>; 6],
+    components: [Box<dyn Component>; 7],
     /// Shown in place of the table once every movable row is hidden; see
     /// `no_table_visible`.
     about: AboutComponent,
-    /// Where the 4 movable rows currently stand: which are hidden, their
+    /// Where the 5 movable rows currently stand: which are hidden, their
     /// top-to-bottom order, and which (if any) is picked up in
     /// [`Mode::Move`] — grouped together since `handle_actions`' move-mode
     /// handling and `render`'s layout pass read/write all three in lockstep
@@ -75,7 +76,7 @@ pub enum Mode {
     Filter,
 }
 
-/// Which of the 4 movable rows (numbers 1..=4) are hidden, their
+/// Which of the 5 movable rows (numbers 1..=5) are hidden, their
 /// top-to-bottom stacking order, and which one (if any) is currently
 /// picked up for reordering in [`Mode::Move`].
 #[derive(Debug, Clone, Default)]
@@ -83,7 +84,7 @@ struct RowArrangement {
     /// Numbers (from each component's title, e.g. `2` for "²mem") currently
     /// toggled off by [`Action::ToggleComponent`]; checked in `App::render`.
     hidden: HashSet<u8>,
-    /// Top-to-bottom stacking order of the 4 movable rows; starts from
+    /// Top-to-bottom stacking order of the 5 movable rows; starts from
     /// [`crate::config::AppConfig::component_order`], changed by
     /// [`Self::move_up`]/[`Self::move_down`] while [`Mode::Move`] is active.
     order: Vec<u8>,
@@ -154,7 +155,7 @@ impl RowArrangement {
         }
     }
 
-    /// True once every one of the 4 movable rows is hidden — i.e. there's
+    /// True once every one of the 5 movable rows is hidden — i.e. there's
     /// no table left on screen, and the about screen should take over
     /// instead.
     fn no_table_visible(&self) -> bool {
@@ -198,6 +199,7 @@ impl App {
                 Box::new(CpuComponent::default()),
                 Box::new(MemComponent::default()),
                 Box::new(DiskComponent::default()),
+                Box::new(NetComponent::default()),
                 Box::new(ProcessesComponent::default()),
                 Box::new(DebugPanel::default()),
             ],
@@ -408,14 +410,15 @@ impl App {
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
         let action_tx = self.action_tx.clone();
         tui.draw(|frame| {
-            // The 4 movable rows in `component_order`'s sequence, then
-            // debug(5) and the menu bar(0), which are never reordered.
-            let order: [u8; 6] = [
+            // The 5 movable rows in `component_order`'s sequence, then
+            // debug(6) and the menu bar(0), which are never reordered.
+            let order: [u8; 7] = [
                 self.rows.order()[0],
                 self.rows.order()[1],
                 self.rows.order()[2],
                 self.rows.order()[3],
-                5,
+                self.rows.order()[4],
+                6,
                 0,
             ];
             // With no table row left to show, hand its slot's whole space to
@@ -423,7 +426,7 @@ impl App {
             // `no_table_visible`'s doc comment for why that would otherwise
             // strand the menu bar near the top of the screen).
             let no_table = self.rows.no_table_visible();
-            let sizes: [RowSize; 6] = order.map(|number| {
+            let sizes: [RowSize; 7] = order.map(|number| {
                 if no_table && number == order[0] {
                     return RowSize {
                         min: 0,
@@ -470,12 +473,12 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
     }
 }
 
-/// True once every one of the 4 movable rows is hidden — i.e. there's no
+/// True once every one of the 5 movable rows is hidden — i.e. there's no
 /// table left on screen, and the about screen should take over instead.
 /// Also used by [`crate::components::menu::MenuBar`] to gray out "Move",
 /// since there's nothing left to pick up and move.
 pub(crate) fn no_table_visible(hidden: &HashSet<u8>) -> bool {
-    (1..=4).all(|n| hidden.contains(&n))
+    (1..=5).all(|n| hidden.contains(&n))
 }
 
 /// Moves `number` to the slot `delta` away (+1 down, -1 up) from its
@@ -804,17 +807,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn toggling_off_all_4_rows_one_at_a_time_only_flips_no_table_visible_on_the_last_one() {
+    async fn toggling_off_all_5_rows_one_at_a_time_only_flips_no_table_visible_on_the_last_one() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
 
-        for number in [1, 2, 3] {
+        for number in [1, 2, 3, 4] {
             app.action_tx.send(Action::ToggleComponent(number)).unwrap();
             app.handle_actions(&mut tui).unwrap();
             assert!(!app.rows.no_table_visible());
         }
 
-        app.action_tx.send(Action::ToggleComponent(4)).unwrap();
+        app.action_tx.send(Action::ToggleComponent(5)).unwrap();
         app.handle_actions(&mut tui).unwrap();
         assert!(app.rows.no_table_visible());
 
@@ -1009,17 +1012,17 @@ mod tests {
     async fn handle_actions_move_component_up_and_down_shift_the_picked_component() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
-        assert_eq!(app.rows.order(), vec![1, 2, 3, 4]);
+        assert_eq!(app.rows.order(), vec![1, 2, 3, 4, 5]);
         app.action_tx.send(Action::PickComponent(2)).unwrap();
         app.handle_actions(&mut tui).unwrap();
 
         app.action_tx.send(Action::MoveComponentUp).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert_eq!(app.rows.order(), vec![2, 1, 3, 4]);
+        assert_eq!(app.rows.order(), vec![2, 1, 3, 4, 5]);
 
         app.action_tx.send(Action::MoveComponentDown).unwrap();
         app.handle_actions(&mut tui).unwrap();
-        assert_eq!(app.rows.order(), vec![1, 2, 3, 4]);
+        assert_eq!(app.rows.order(), vec![1, 2, 3, 4, 5]);
     }
 
     #[tokio::test]
@@ -1135,15 +1138,15 @@ mod tests {
     }
 
     #[test]
-    fn no_table_visible_is_false_while_any_of_the_4_rows_is_still_shown() {
-        let hidden = HashSet::from([1, 2, 3]);
+    fn no_table_visible_is_false_while_any_of_the_5_rows_is_still_shown() {
+        let hidden = HashSet::from([1, 2, 3, 4]);
 
         assert!(!no_table_visible(&hidden));
     }
 
     #[test]
-    fn no_table_visible_is_true_once_all_4_rows_are_hidden() {
-        let hidden = HashSet::from([1, 2, 3, 4]);
+    fn no_table_visible_is_true_once_all_5_rows_are_hidden() {
+        let hidden = HashSet::from([1, 2, 3, 4, 5]);
 
         assert!(no_table_visible(&hidden));
     }
@@ -1256,11 +1259,11 @@ mod tests {
     }
 
     #[test]
-    fn row_arrangement_no_table_visible_once_all_4_rows_are_hidden() {
-        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+    fn row_arrangement_no_table_visible_once_all_5_rows_are_hidden() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4, 5]);
         assert!(!rows.no_table_visible());
 
-        for number in 1..=4 {
+        for number in 1..=5 {
             rows.toggle_hidden(number);
         }
 

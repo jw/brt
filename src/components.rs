@@ -19,6 +19,7 @@ pub mod fps;
 pub mod graph;
 pub mod mem;
 pub mod menu;
+pub mod net;
 pub mod processes;
 
 /// Digits as Unicode superscript characters, index == digit (`SUPERSCRIPT_DIGITS[1] == '¹'`).

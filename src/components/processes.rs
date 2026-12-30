@@ -271,9 +271,9 @@ pub struct ProcessesComponent {
     filter_text: String,
 }
 
-/// This panel's number, matching its title's superscript digit ("⁴proc")
+/// This panel's number, matching its title's superscript digit ("⁵proc")
 /// and the key that toggles/picks it up.
-const NUMBER: u8 = 4;
+const NUMBER: u8 = 5;
 
 impl ProcessesComponent {
     /// Moves the selected row by `steps`, wrapping around at either end of the list.
@@ -853,10 +853,10 @@ mod tests {
     }
 
     #[test]
-    fn picking_component_4_picks_up_this_processes_panel() {
+    fn picking_component_5_picks_up_this_processes_panel() {
         let mut component = ProcessesComponent::default();
 
-        component.update(Action::PickComponent(4)).unwrap();
+        component.update(Action::PickComponent(5)).unwrap();
 
         assert!(component.is_picked);
     }
@@ -873,7 +873,7 @@ mod tests {
     #[test]
     fn exiting_move_mode_drops_this_processes_panel() {
         let mut component = ProcessesComponent::default();
-        component.update(Action::PickComponent(4)).unwrap();
+        component.update(Action::PickComponent(5)).unwrap();
 
         component.update(Action::ExitMoveMode).unwrap();
 

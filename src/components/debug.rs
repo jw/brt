@@ -60,7 +60,7 @@ impl Component for DebugPanel<'_> {
         if !self.visible {
             return Ok(());
         }
-        let block = Block::bordered().title(numbered_title(5, "debug"));
+        let block = Block::bordered().title(numbered_title(6, "debug"));
         let inner = block.inner(area);
         frame.render_widget(block, area);
 

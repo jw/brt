@@ -1,9 +1,9 @@
 # How often the data panels refresh, in milliseconds. `--update-rate`
 # (refreshes per second) overrides this when given.
 update_ms = 1000
-# Top-to-bottom stacking order of the 4 movable rows: 1=cpu, 2=mem,
-# 3=disk, 4=processes. Must name each exactly once.
-component_order = [1, 2, 3, 4]
+# Top-to-bottom stacking order of the 5 movable rows: 1=cpu, 2=mem,
+# 3=disk, 4=net, 5=processes. Must name each exactly once.
+component_order = [1, 2, 3, 4, 5]
 # Border color for the row currently picked up in move mode.
 move_highlight_color = "yellow"
 
@@ -22,6 +22,7 @@ move_highlight_color = "yellow"
 "<2>" = { ToggleComponent = 2 }
 "<3>" = { ToggleComponent = 3 }
 "<4>" = { ToggleComponent = 4 }
+"<5>" = { ToggleComponent = 5 }
 "<r>" = "ToggleProcessSortOrder"
 "<left>" = "PreviousProcessSortColumn"
 "<right>" = "NextProcessSortColumn"
@@ -40,6 +41,7 @@ move_highlight_color = "yellow"
 "<2>" = { PickComponent = 2 }
 "<3>" = { PickComponent = 3 }
 "<4>" = { PickComponent = 4 }
+"<5>" = { PickComponent = 5 }
 "<up>" = "MoveComponentUp"
 "<down>" = "MoveComponentDown"
 "<m>" = "ExitMoveMode"

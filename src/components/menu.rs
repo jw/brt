@@ -151,7 +151,7 @@ fn move_hint_text(hint: MoveHint, hidden: &HashSet<u8>) -> Option<String> {
     match hint {
         MoveHint::Hidden => None,
         MoveHint::Picking => {
-            let visible: Vec<String> = (1..=4)
+            let visible: Vec<String> = (1..=5)
                 .filter(|n| !hidden.contains(n))
                 .map(|n| n.to_string())
                 .collect();
@@ -369,7 +369,7 @@ mod tests {
             .map(|x| terminal.backend().buffer().cell((x, 0)).unwrap().symbol())
             .collect();
         assert!(
-            rendered.starts_with("MOVE | move: [1, 2, 4] pick a row · m/esc cancel"),
+            rendered.starts_with("MOVE | move: [1, 2, 4, 5] pick a row · m/esc cancel"),
             "expected only the visible rows listed, got {rendered:?}"
         );
     }
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn draw_renders_the_move_item_grayed_out_once_every_row_is_hidden() {
         let mut menu = MenuBar::default();
-        for number in 1..=4 {
+        for number in 1..=5 {
             menu.update(Action::ToggleComponent(number)).unwrap();
         }
         // Wide enough that the centered clock doesn't overlap the

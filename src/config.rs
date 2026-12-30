@@ -32,8 +32,8 @@ pub struct AppConfig {
     /// `config.toml` provides the default, and [`Config::new`] rejects `0`.
     #[serde(default)]
     pub update_ms: u64,
-    /// Top-to-bottom stacking order of the 4 movable rows (1=cpu, 2=mem,
-    /// 3=disk, 4=processes); must name each exactly once. Changed at
+    /// Top-to-bottom stacking order of the 5 movable rows (1=cpu, 2=mem,
+    /// 3=disk, 4=net, 5=processes); must name each exactly once. Changed at
     /// runtime by move mode (see `App`); this is just its starting point.
     #[serde(
         default = "default_component_order",
@@ -65,7 +65,7 @@ impl Default for AppConfig {
 }
 
 fn default_component_order() -> Vec<u8> {
-    vec![1, 2, 3, 4]
+    vec![1, 2, 3, 4, 5]
 }
 
 fn default_move_highlight_color() -> Color {
@@ -104,8 +104,8 @@ pub fn save_component_order(order: &[u8], config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Rejects anything that isn't a permutation of `[1, 2, 3, 4]` — `App`
-/// indexes into this positionally and assumes exactly those 4 numbers.
+/// Rejects anything that isn't a permutation of `[1, 2, 3, 4, 5]` — `App`
+/// indexes into this positionally and assumes exactly those 5 numbers.
 fn deserialize_component_order<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
 where
     D: Deserializer<'de>,
@@ -113,9 +113,9 @@ where
     let order = Vec::<u8>::deserialize(deserializer)?;
     let mut sorted = order.clone();
     sorted.sort_unstable();
-    if sorted != [1, 2, 3, 4] {
+    if sorted != [1, 2, 3, 4, 5] {
         return Err(serde::de::Error::custom(format!(
-            "component_order must contain exactly 1, 2, 3 and 4, each once, got {order:?}"
+            "component_order must contain exactly 1, 2, 3, 4 and 5, each once, got {order:?}"
         )));
     }
     Ok(order)
@@ -756,11 +756,11 @@ mod tests {
     fn save_component_order_creates_brt_toml_when_none_exists() {
         let dir = unique_temp_dir();
 
-        save_component_order(&[2, 1, 4, 3], &dir).unwrap();
+        save_component_order(&[2, 1, 4, 3, 5], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         let parsed: Config = toml::from_str(&written).unwrap();
-        assert_eq!(parsed.config.component_order, vec![2, 1, 4, 3]);
+        assert_eq!(parsed.config.component_order, vec![2, 1, 4, 3, 5]);
     }
 
     #[test]
@@ -775,51 +775,51 @@ mod tests {
         )
         .unwrap();
 
-        save_component_order(&[3, 1, 2, 4], &dir).unwrap();
+        save_component_order(&[3, 1, 2, 4, 5], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         assert!(written.contains("# a comment the user wrote"));
         assert!(written.contains("\"<x>\" = \"Quit\""));
         let parsed: Config = toml::from_str(&written).unwrap();
-        assert_eq!(parsed.config.component_order, vec![3, 1, 2, 4]);
+        assert_eq!(parsed.config.component_order, vec![3, 1, 2, 4, 5]);
     }
 
     #[test]
     fn save_component_order_overwrites_an_existing_value_in_place() {
         let dir = unique_temp_dir();
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("brt.toml"), "component_order = [1, 2, 3, 4]\n").unwrap();
+        std::fs::write(dir.join("brt.toml"), "component_order = [1, 2, 3, 4, 5]\n").unwrap();
 
-        save_component_order(&[4, 3, 2, 1], &dir).unwrap();
+        save_component_order(&[5, 4, 3, 2, 1], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         assert_eq!(written.matches("component_order").count(), 1);
         let parsed: Config = toml::from_str(&written).unwrap();
-        assert_eq!(parsed.config.component_order, vec![4, 3, 2, 1]);
+        assert_eq!(parsed.config.component_order, vec![5, 4, 3, 2, 1]);
     }
 
     #[test]
-    fn component_order_defaults_to_1_2_3_4_when_no_config_file_is_present() {
+    fn component_order_defaults_to_1_2_3_4_5_when_no_config_file_is_present() {
         use_isolated_config_dir();
         let c = Config::new().unwrap();
-        assert_eq!(c.config.component_order, vec![1, 2, 3, 4]);
+        assert_eq!(c.config.component_order, vec![1, 2, 3, 4, 5]);
     }
 
     #[test]
-    fn component_order_accepts_a_permutation_of_1_2_3_4() {
-        let c: Config = toml::from_str("component_order = [2, 1, 4, 3]").unwrap();
-        assert_eq!(c.config.component_order, vec![2, 1, 4, 3]);
+    fn component_order_accepts_a_permutation_of_1_2_3_4_5() {
+        let c: Config = toml::from_str("component_order = [2, 1, 4, 3, 5]").unwrap();
+        assert_eq!(c.config.component_order, vec![2, 1, 4, 3, 5]);
     }
 
     #[test]
     fn component_order_rejects_a_duplicate_number() {
-        let result: Result<Config, _> = toml::from_str("component_order = [1, 1, 3, 4]");
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 1, 3, 4, 5]");
         assert!(result.is_err());
     }
 
     #[test]
-    fn component_order_rejects_a_number_outside_1_to_4() {
-        let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 3, 5]");
+    fn component_order_rejects_a_number_outside_1_to_5() {
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 3, 4, 6]");
         assert!(result.is_err());
     }
 

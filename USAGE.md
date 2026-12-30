@@ -1,7 +1,7 @@
 # Using brt
 
-brt is a terminal system monitor: it shows CPU, memory, disk and process
-information, refreshed at a configurable interval.
+brt is a terminal system monitor: it shows CPU, memory, disk, network and
+process information, refreshed at a configurable interval.
 
 ## Installing and starting
 
@@ -45,11 +45,11 @@ is an interval in *milliseconds*: `--update-rate 2` is the same as
 | `+` | Refresh less often (interval +100 ms) |
 | `-` | Refresh more often (interval −100 ms, down to 100 ms) |
 | `d` | Show or hide the debug panel (fps/tick readout plus recent logs; only when `debug = true`, see below) |
-| `1` `2` `3` `4` | Show or hide that numbered row (cpu/mem/disk/proc) |
+| `1` `2` `3` `4` `5` | Show or hide that numbered row (cpu/mem/disk/net/proc) |
 | `m` | Enter move mode, to reorder the numbered rows |
 
-The current refresh interval is shown in the CPU panel. The cpu, mem, disk
-and proc panels each show their number as a small superscript digit in
+The current refresh interval is shown in the CPU panel. The cpu, mem, disk,
+net and proc panels each show their number as a small superscript digit in
 their title, e.g. `²mem`.
 
 A menu bar at the bottom of the screen reads `Options | Help | Move |
@@ -58,18 +58,18 @@ and `q` keys above; `Options` and `Help` aren't implemented yet.
 
 ## Move mode
 
-The four numbered rows — cpu(`1`), mem(`2`), disk(`3`), proc(`4`) — can be
-reordered top to bottom. Press `m` to enter move mode:
+The five numbered rows — cpu(`1`), mem(`2`), disk(`3`), net(`4`),
+proc(`5`) — can be reordered top to bottom. Press `m` to enter move mode:
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` | Pick up that row |
+| `1` `2` `3` `4` `5` | Pick up that row |
 | `Up` / `Down` | Shift the picked-up row one slot, wrapping past the top/bottom instead of stopping there |
 | `m`, `Esc` | Drop the row and return to normal use |
 
 The menu bar shows a hint in place of its usual `Options | Help | Move |
 Quit` text while move mode is active. The debug panel and the menu bar
-itself always stay at the bottom; only the four numbered rows move.
+itself always stay at the bottom; only the five numbered rows move.
 
 The resulting order is written to `brt.toml` as `component_order` (see
 below) when you drop a row, so it's kept the next time you start brt.
@@ -96,7 +96,7 @@ keeps its built-in default. Top-level keys must come before any `[section]`.
 |---|---|---|
 | `update_ms` | Data refresh interval in milliseconds; must be greater than 0 | `1000` |
 | `debug` | Log at debug level and enable the debug panel (`d`) | `false` |
-| `component_order` | Top-to-bottom order of the 4 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4]` |
+| `component_order` | Top-to-bottom order of the 5 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=net, `5`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4, 5]` |
 | `move_highlight_color` | Border color of the row currently picked up in move mode | `"yellow"` |
 
 Recognized colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
