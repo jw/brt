@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.15.0 — 2026-12-30
+
+- 📝 fix brt.yml's clippy step name to match the task it actually runs (#95)
+- 🔥 remove unused BRT_GIT_INFO env var from Makefile.toml (#96)
+- 🐛 log and recover from battery manager/list errors instead of stopping the app (#85)
+- 🔇 silence per-scan and per-keypress log noise (#88)
+- 🐛 show the debug panel's most recent log lines instead of the oldest (#118)
+- 🐛 log Action::Error via tracing::error! instead of silently dropping it (#87)
+- 🐛 clamp initial update_interval_ms to MIN_UPDATE_INTERVAL_MS for an update rate above 2000 (#86)
+- 🐛 fix parse_key_sequence's stray strip_prefix('>') to strip_suffix('>') (#83)
+- ♻️ extract RowArrangement and Rates sub-structs out of App (#106)
+- ♻️ store App's top-level components in one number-indexed array (#109)
+- ✨ bind Ctrl-q to Quit
+- ✨ fall back to home's keymap for Ctrl/Alt-modified keys unbound in the current mode (#111)
+- ✨ show a MENU/MOVE/FILTER mode indicator in the menu bar (#110)
+- ♻️ seed process scan interval from config.update_ms instead of a hardcoded default (#124)
+- 🎨 wrap README screenshot img tag attributes
+- 🖼️ update README screenshot to 0.14.2
+
 ## 0.14.2 — 2026-12-28
 
 - ⬆️ bump lru, rustix, serde_json to fix RUSTSEC-2026-0253/0486/0649/0650/0659
