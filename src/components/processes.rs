@@ -246,9 +246,12 @@ pub struct ProcessesComponent {
     rx: Option<ThreadReceiver<Vec<BrtProcess>>>,
     /// Shared with `processes_thread`; kept in step with the user's
     /// configured update interval via Action::UpdateIntervalChanged, so the
-    /// scan rate never drifts from PROCESS_SCAN_INTERVAL_DEFAULT_MS once the
+    /// scan rate never drifts from `initial_scan_interval_ms` once the
     /// user changes it (--update-rate, or the +/- keys).
     scan_interval_ms: Option<Arc<AtomicU64>>,
+    /// `config.config.update_ms`, read in `register_config_handler` ahead of
+    /// `init` so the scan thread can be seeded with it from the start.
+    initial_scan_interval_ms: u64,
     /// Flips the current sort column's descending default to ascending;
     /// toggled by [`Action::ToggleProcessSortOrder`].
     sort_reversed: bool,
@@ -420,13 +423,6 @@ pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
     Some(processes)
 }
 
-/// Startup default, before the real value arrives via
-/// Action::UpdateIntervalChanged (see `scan_interval_ms`): matches
-/// tui.rs's default update rate (5Hz), which is how often Action::Update
-/// actually drains this thread's channel; scanning any faster than that
-/// just burns a core for samples nobody reads (issue #44).
-const PROCESS_SCAN_INTERVAL_DEFAULT_MS: u64 = 200;
-
 /// Loops forever on a background thread: scan, send, sleep for `scan_interval_ms`.
 fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: Arc<AtomicU64>) {
     loop {
@@ -443,9 +439,12 @@ fn processes_thread(thread_tx: ThreadSender<Vec<BrtProcess>>, scan_interval_ms: 
 
 impl Component for ProcessesComponent {
     /// Reads [`crate::config::AppConfig::move_highlight_color`], used for
-    /// this panel's border while it's picked up in move mode.
+    /// this panel's border while it's picked up in move mode, and
+    /// [`crate::config::AppConfig::update_ms`], used to seed the scan
+    /// thread's interval in `init`.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
+        self.initial_scan_interval_ms = config.config.update_ms;
         Ok(())
     }
 
@@ -454,7 +453,7 @@ impl Component for ProcessesComponent {
         info!("ProcessesComponent::init start");
         let (thread_tx, thread_rx) = std_mpsc::channel();
         self.rx = Some(thread_rx);
-        let scan_interval_ms = Arc::new(AtomicU64::new(PROCESS_SCAN_INTERVAL_DEFAULT_MS));
+        let scan_interval_ms = Arc::new(AtomicU64::new(self.initial_scan_interval_ms));
         self.scan_interval_ms = Some(scan_interval_ms.clone());
 
         let _ = thread::spawn(move || {
@@ -899,6 +898,24 @@ mod tests {
             .unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+    }
+
+    #[test]
+    fn register_config_handler_stores_the_update_ms_as_the_initial_scan_interval() {
+        use crate::config::{AppConfig, Config};
+        let mut component = ProcessesComponent::default();
+
+        component
+            .register_config_handler(Config {
+                config: AppConfig {
+                    update_ms: 2500,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert_eq!(component.initial_scan_interval_ms, 2500);
     }
 
     #[test]
@@ -1506,8 +1523,27 @@ mod tests {
     }
 
     #[test]
+    fn init_seeds_the_scan_thread_interval_from_the_configured_update_ms() {
+        let mut component = ProcessesComponent {
+            initial_scan_interval_ms: 2500,
+            ..Default::default()
+        };
+
+        component.init(Size::new(0, 0)).unwrap();
+
+        assert_eq!(
+            component
+                .scan_interval_ms
+                .as_ref()
+                .unwrap()
+                .load(Ordering::Relaxed),
+            2500
+        );
+    }
+
+    #[test]
     fn update_interval_changed_retargets_the_scan_thread_interval() {
-        let scan_interval_ms = Arc::new(AtomicU64::new(PROCESS_SCAN_INTERVAL_DEFAULT_MS));
+        let scan_interval_ms = Arc::new(AtomicU64::new(200));
         let mut component = ProcessesComponent {
             scan_interval_ms: Some(scan_interval_ms.clone()),
             ..Default::default()
