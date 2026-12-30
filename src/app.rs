@@ -4,7 +4,7 @@ use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, warn};
 
 use crate::components::about::AboutComponent;
 use crate::components::cpu::CpuComponent;
@@ -277,7 +277,7 @@ impl App {
     }
 
     fn handle_key_event(&mut self, key: KeyEvent) -> Result<()> {
-        info!("key event: {:?}", key);
+        debug!("key event: {:?}", key);
         let action_tx = self.action_tx.clone();
         // While editing the filter, a plain character types itself into
         // the filter text instead of triggering its usual Home-mode
@@ -291,18 +291,18 @@ impl App {
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
                 {
-                    info!("Got filter input: {c:?}");
+                    debug!("Got filter input: {c:?}");
                     action_tx.send(Action::FilterInput(c))?;
                     return Ok(());
                 }
             }
         }
         let Some(keymap) = self.config.keybindings.get(&self.mode) else {
-            info!("No keybindings found");
+            debug!("No keybindings found");
             return Ok(());
         };
         if let Some(action) = keymap.get(&vec![key]) {
-            info!("Got action: {action:?}");
+            debug!("Got action: {action:?}");
             action_tx.send(action.clone())?;
             return Ok(());
         }
@@ -321,7 +321,7 @@ impl App {
                 .get(&Mode::Home)
                 .and_then(|home| home.get(&vec![key]))
             {
-                info!("Got action from home fallback: {action:?}");
+                debug!("Got action from home fallback: {action:?}");
                 action_tx.send(action.clone())?;
                 return Ok(());
             }
@@ -332,7 +332,7 @@ impl App {
 
         // Check for multi-key combinations
         if let Some(action) = keymap.get(&self.last_tick_key_events) {
-            info!("Got multikey action: {action:?}");
+            debug!("Got multikey action: {action:?}");
             action_tx.send(action.clone())?;
         }
         Ok(())
@@ -628,6 +628,30 @@ mod tests {
 
         assert_eq!(drain_actions(&mut app), vec![Action::Quit]);
         assert!(app.last_tick_key_events.is_empty());
+    }
+
+    #[test]
+    fn handle_key_event_logs_at_debug_level_not_info() {
+        use crate::logging::LogBuffer;
+
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
+        let mut app = app_with_keybinding(vec![key], Action::Quit);
+        let log = LogBuffer::new(50);
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            app.handle_key_event(key).unwrap();
+        });
+
+        assert!(
+            log.lines().is_empty(),
+            "expected a key press to log nothing at the default INFO level, got {:?}",
+            log.lines()
+        );
     }
 
     #[test]

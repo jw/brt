@@ -23,7 +23,7 @@ use std::sync::mpsc::{Receiver as ThreadReceiver, Sender as ThreadSender};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use tracing::{error, info};
+use tracing::{debug, error, info};
 use uzers::get_user_by_uid;
 
 /// Which field the process list is currently sorted by, cycled with
@@ -405,7 +405,6 @@ pub fn create_rows<'a>(
 /// caller should just skip this cycle rather than crash or wipe out the
 /// last known process list.
 pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
-    info!("Getting all processes...");
     let entries = match all_processes() {
         Ok(entries) => entries,
         Err(err) => {
@@ -419,7 +418,6 @@ pub fn get_all_processes() -> Option<Vec<BrtProcess>> {
             processes.push(process);
         }
     }
-    info!("{} processes found.", processes.len());
     Some(processes)
 }
 
@@ -553,7 +551,7 @@ impl Component for ProcessesComponent {
                             processes.reverse();
                         }
                         self.processes = processes;
-                        info!("Updated {} processes.", self.processes.len());
+                        debug!("Updated {} processes.", self.processes.len());
                         self.scrollbar_state =
                             self.scrollbar_state.content_length(self.processes.len());
                         match self.state.selected() {
@@ -1295,6 +1293,52 @@ mod tests {
         assert_eq!(history.len(), CPU_HISTORY_LEN);
         assert_eq!(history.front(), Some(&5.0));
         assert_eq!(history.back(), Some(&(CPU_HISTORY_LEN as f64 + 4.0)));
+    }
+
+    #[test]
+    fn get_all_processes_does_not_log_at_the_default_info_level() {
+        let log = crate::logging::LogBuffer::new(50);
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            get_all_processes();
+        });
+
+        assert!(
+            log.lines().is_empty(),
+            "expected a scan to log nothing at the default INFO level, got {:?}",
+            log.lines()
+        );
+    }
+
+    #[test]
+    fn action_update_logs_at_debug_level_not_info() {
+        let log = crate::logging::LogBuffer::new(50);
+        let (tx, rx) = std_mpsc::channel();
+        let mut component = ProcessesComponent {
+            rx: Some(rx),
+            ..Default::default()
+        };
+        tx.send(vec![BrtProcess::default()]).unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            component.update(Action::Update(0)).unwrap();
+        });
+
+        assert!(
+            log.lines().is_empty(),
+            "expected Action::Update to log nothing at the default INFO level, got {:?}",
+            log.lines()
+        );
     }
 
     #[test]
