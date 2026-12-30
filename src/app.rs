@@ -194,22 +194,39 @@ impl App {
             info!("No keybindings found");
             return Ok(());
         };
-        match keymap.get(&vec![key]) {
-            Some(action) => {
-                info!("Got action: {action:?}");
+        if let Some(action) = keymap.get(&vec![key]) {
+            info!("Got action: {action:?}");
+            action_tx.send(action.clone())?;
+            return Ok(());
+        }
+        // A Ctrl/Alt-modified key with no binding in the current mode
+        // falls back to [keybindings.home], so process-control shortcuts
+        // (Quit, Suspend) stay reachable from every mode without each one
+        // having to duplicate them (issue #111).
+        if self.mode != Mode::Home
+            && key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            if let Some(action) = self
+                .config
+                .keybindings
+                .get(&Mode::Home)
+                .and_then(|home| home.get(&vec![key]))
+            {
+                info!("Got action from home fallback: {action:?}");
                 action_tx.send(action.clone())?;
+                return Ok(());
             }
-            _ => {
-                // If the key was not handled as a single key action,
-                // then consider it for multi-key combinations.
-                self.last_tick_key_events.push(key);
+        }
+        // If the key was not handled as a single key action,
+        // then consider it for multi-key combinations.
+        self.last_tick_key_events.push(key);
 
-                // Check for multi-key combinations
-                if let Some(action) = keymap.get(&self.last_tick_key_events) {
-                    info!("Got multikey action: {action:?}");
-                    action_tx.send(action.clone())?;
-                }
-            }
+        // Check for multi-key combinations
+        if let Some(action) = keymap.get(&self.last_tick_key_events) {
+            info!("Got multikey action: {action:?}");
+            action_tx.send(action.clone())?;
         }
         Ok(())
     }
@@ -474,6 +491,27 @@ mod tests {
 
     fn drain_actions(app: &mut App) -> Vec<Action> {
         std::iter::from_fn(|| app.action_rx.try_recv().ok()).collect()
+    }
+
+    /// Builds an app already in `mode`, with `mode`'s own keymap set to
+    /// `mode_bindings` and `[keybindings.home]` set to `home_bindings` —
+    /// for exercising `handle_key_event`'s Ctrl/Alt-modified fallback to
+    /// home (issue #111).
+    fn app_in_mode_with_keybindings(
+        mode: Mode,
+        mode_bindings: HashMap<Vec<KeyEvent>, Action>,
+        home_bindings: HashMap<Vec<KeyEvent>, Action>,
+    ) -> App {
+        let mut keybindings = KeyBindings::default();
+        keybindings.insert(Mode::Home, home_bindings);
+        keybindings.insert(mode, mode_bindings);
+        let config = Config {
+            keybindings,
+            ..Config::default()
+        };
+        let mut app = App::new(4.0, 60.0, 5.0, config).unwrap();
+        app.mode = mode;
+        app
     }
 
     // `Action::ExitMoveMode` calls `save_component_order(_, &get_config_dir())`
@@ -785,6 +823,59 @@ mod tests {
         assert!(
             drain_actions(&mut app).is_empty(),
             "a Ctrl-modified key should fall through to filter mode's (empty) keymap, not become filter text"
+        );
+    }
+
+    #[test]
+    fn handle_key_event_falls_back_to_home_for_a_ctrl_modified_key_unbound_in_filter_mode() {
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let mut home_bindings = HashMap::new();
+        home_bindings.insert(vec![key], Action::Quit);
+        let mut app = app_in_mode_with_keybindings(Mode::Filter, HashMap::new(), home_bindings);
+
+        app.handle_key_event(key).unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Quit]);
+    }
+
+    #[test]
+    fn handle_key_event_falls_back_to_home_for_a_ctrl_modified_key_unbound_in_move_mode() {
+        let key = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL);
+        let mut home_bindings = HashMap::new();
+        home_bindings.insert(vec![key], Action::Suspend);
+        let mut app = app_in_mode_with_keybindings(Mode::Move, HashMap::new(), home_bindings);
+
+        app.handle_key_event(key).unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::Suspend]);
+    }
+
+    #[test]
+    fn handle_key_event_prefers_the_current_modes_own_binding_over_the_home_fallback() {
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let mut home_bindings = HashMap::new();
+        home_bindings.insert(vec![key], Action::Quit);
+        let mut filter_bindings = HashMap::new();
+        filter_bindings.insert(vec![key], Action::CancelFilter);
+        let mut app = app_in_mode_with_keybindings(Mode::Filter, filter_bindings, home_bindings);
+
+        app.handle_key_event(key).unwrap();
+
+        assert_eq!(drain_actions(&mut app), vec![Action::CancelFilter]);
+    }
+
+    #[test]
+    fn handle_key_event_does_not_fall_back_to_home_for_an_unmodified_key() {
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::empty());
+        let mut home_bindings = HashMap::new();
+        home_bindings.insert(vec![key], Action::Quit);
+        let mut app = app_in_mode_with_keybindings(Mode::Move, HashMap::new(), home_bindings);
+
+        app.handle_key_event(key).unwrap();
+
+        assert!(
+            drain_actions(&mut app).is_empty(),
+            "an unmodified key unbound in the current mode should not fall back to home"
         );
     }
 
