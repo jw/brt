@@ -4,7 +4,7 @@ use ratatui::prelude::{Constraint, Layout, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tokio::sync::mpsc;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::components::about::AboutComponent;
 use crate::components::cpu::CpuComponent;
@@ -382,6 +382,7 @@ impl App {
                     self.action_tx
                         .send(Action::UpdateIntervalChanged(self.rates.update_interval_ms))?;
                 }
+                Action::Error(ref err) => error!("{err}"),
                 _ => {}
             }
             let action_tx = self.action_tx.clone();
@@ -1023,6 +1024,43 @@ mod tests {
         app.handle_actions(&mut tui).unwrap();
 
         assert_eq!(app.rates.update_interval_ms, MIN_UPDATE_INTERVAL_MS);
+    }
+
+    #[tokio::test]
+    async fn handle_actions_error_is_logged_instead_of_silently_dropped() {
+        use crate::logging::LogBuffer;
+
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        let marker = format!(
+            "boom-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        app.action_tx.send(Action::Error(marker.clone())).unwrap();
+
+        // `LogBuffer::default()` always hands back the one process-wide
+        // buffer (see its doc comment), so a thread-local subscriber
+        // writing into it here is enough to observe what `handle_actions`
+        // logs, without needing `logging::init()`'s full file+env-filter
+        // setup.
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(LogBuffer::default())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            app.handle_actions(&mut tui).unwrap();
+        });
+
+        assert!(
+            LogBuffer::default()
+                .lines()
+                .iter()
+                .any(|line| line.contains(&marker)),
+            "expected Action::Error's message to be logged"
+        );
     }
 
     // `Action::ClearScreen`, `Action::Render`, and `Action::Resize` aren't
