@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0 — 2026-12-31
+
+- 🐛 make LogBuffer::write() trim against its own capacity, not the global constant (#104)
+- 🔇 normalize tracing levels and message style across the codebase (#115)
+- 🐛 fix PageUp/PageDown jumping one row short of a full page (#122)
+- 📝 document brt as Linux-only for now (#119)
+- 🐛 parse CLI args before touching the config/log filesystem, so --help/--version have no side effects (#89)
+- ✅ decouple battery.rs's formatting/update logic from real hardware for testing (#117)
+- 🐛 hide the menu bar's leading pipe when there is no battery to show
+- ✨ add a net component (download/upload: current, top, total)
+- 🔏 sign release binaries with Sigstore build provenance in upload-assets
+
 ## 0.15.0 — 2026-12-30
 
 - 📝 fix brt.yml's clippy step name to match the task it actually runs (#95)
