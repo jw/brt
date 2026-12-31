@@ -191,6 +191,21 @@ mod tests {
     use ratatui::Terminal;
 
     #[test]
+    fn update_forwards_to_the_nested_battery_component() {
+        let mut menu = MenuBar::default();
+        menu.battery.line = Line::from("stale");
+
+        menu.update(Action::Update(0)).unwrap();
+
+        assert_ne!(
+            menu.battery.line,
+            Line::from("stale"),
+            "MenuBar::update(Action::Update(_)) should forward to the nested \
+             battery component, refreshing its line away from this sentinel"
+        );
+    }
+
+    #[test]
     fn right_title_separates_battery_and_the_update_interval_with_a_pipe() {
         let battery_line = Line::from("BAT? 96%");
 
