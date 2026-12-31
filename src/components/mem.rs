@@ -155,9 +155,9 @@ impl Component for MemComponent {
         let lines = vec![
             total_line,
             stat_line("Used:", self.stats.used, total, width, true),
-            stat_line("Available:", self.stats.available, total, width, false),
-            stat_line("Cached:", self.stats.cached, total, width, false),
-            stat_line("Free:", self.stats.free, total, width, false),
+            stat_line("Available:", self.stats.available, total, width, true),
+            stat_line("Cached:", self.stats.cached, total, width, true),
+            stat_line("Free:", self.stats.free, total, width, true),
         ];
 
         frame.render_widget(Paragraph::new(lines).block(block), area);
