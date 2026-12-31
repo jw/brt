@@ -756,8 +756,16 @@ mod tests {
             Some(&Action::ExitMoveMode)
         );
         assert_eq!(
-            move_keys.get(&parse_key_sequence("<esc>").unwrap_or_default()),
+            move_keys.get(&parse_key_sequence("<enter>").unwrap_or_default()),
             Some(&Action::ExitMoveMode)
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<space>").unwrap_or_default()),
+            Some(&Action::ExitMoveMode)
+        );
+        assert_eq!(
+            move_keys.get(&parse_key_sequence("<esc>").unwrap_or_default()),
+            Some(&Action::CancelMoveMode)
         );
     }
 

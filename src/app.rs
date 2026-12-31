@@ -90,6 +90,10 @@ struct RowArrangement {
     order: Vec<u8>,
     /// The row number currently picked up in [`Mode::Move`], if any.
     moving: Option<u8>,
+    /// `order` as it stood when [`Self::begin_move`] was last called, so
+    /// [`Self::cancel_move`] (`Esc`) can restore it — any reordering done
+    /// since is discarded, not saved.
+    snapshot: Option<Vec<u8>>,
 }
 
 impl RowArrangement {
@@ -102,6 +106,7 @@ impl RowArrangement {
             hidden: HashSet::new(),
             order,
             moving: None,
+            snapshot: None,
         }
     }
 
@@ -121,6 +126,7 @@ impl RowArrangement {
             hidden,
             order,
             moving: None,
+            snapshot: None,
         }
     }
 
@@ -174,6 +180,25 @@ impl RowArrangement {
     /// Puts down whatever's currently picked up, if anything.
     fn put_down(&mut self) {
         self.moving = None;
+    }
+
+    /// Starts a [`Mode::Move`] session: snapshots `order` so
+    /// [`Self::cancel_move`] can restore it later, and drops anything
+    /// already picked up.
+    fn begin_move(&mut self) {
+        self.snapshot = Some(self.order.clone());
+        self.put_down();
+    }
+
+    /// Ends a [`Mode::Move`] session by backing out of it (`Esc`):
+    /// restores `order` to what it was when [`Self::begin_move`] was last
+    /// called, discarding any reordering done since, and drops anything
+    /// picked up. A no-op on `order` if `begin_move` was never called.
+    fn cancel_move(&mut self) {
+        if let Some(order) = self.snapshot.take() {
+            self.order = order;
+        }
+        self.put_down();
     }
 
     /// Moves the currently picked-up row one slot up (a no-op when nothing
@@ -404,7 +429,7 @@ impl App {
                 Action::ToggleComponent(number) => self.rows.toggle_hidden(number),
                 Action::EnterMoveMode => {
                     self.mode = Mode::Move;
-                    self.rows.put_down();
+                    self.rows.begin_move();
                 }
                 Action::EnterFilterMode => self.mode = Mode::Filter,
                 Action::ConfirmFilter | Action::CancelFilter => self.mode = Mode::Home,
@@ -416,6 +441,10 @@ impl App {
                     {
                         warn!("Failed to save component_order to brt.toml: {err:?}");
                     }
+                }
+                Action::CancelMoveMode => {
+                    self.mode = Mode::Home;
+                    self.rows.cancel_move();
                 }
                 Action::PickComponent(number) => self.rows.pick_up(number),
                 Action::MoveComponentUp => self.rows.move_up(),
@@ -935,6 +964,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_actions_cancel_move_mode_restores_the_order_and_drops_the_pick() {
+        let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        let original_order = app.rows.order().to_vec();
+        app.action_tx.send(Action::EnterMoveMode).unwrap();
+        app.action_tx.send(Action::PickComponent(2)).unwrap();
+        app.action_tx.send(Action::MoveComponentUp).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+        assert_ne!(app.rows.order(), original_order.as_slice());
+
+        app.action_tx.send(Action::CancelMoveMode).unwrap();
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Home);
+        assert_eq!(app.rows.moving(), None);
+        assert_eq!(app.rows.order(), original_order.as_slice());
+    }
+
+    #[tokio::test]
     async fn handle_actions_enter_filter_mode_switches_to_filter_mode() {
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
         let mut tui = Tui::new_for_test().unwrap();
@@ -1377,6 +1425,42 @@ mod tests {
 
         rows.move_down();
         assert_eq!(rows.order(), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn cancel_move_restores_the_order_from_when_begin_move_was_called() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        rows.begin_move();
+        rows.pick_up(2);
+        rows.move_up();
+        assert_eq!(rows.order(), [2, 1, 3, 4]);
+
+        rows.cancel_move();
+
+        assert_eq!(rows.order(), [1, 2, 3, 4]);
+        assert_eq!(rows.moving(), None);
+    }
+
+    #[test]
+    fn begin_move_drops_whatever_was_already_picked_up() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        rows.pick_up(2);
+
+        rows.begin_move();
+
+        assert_eq!(rows.moving(), None);
+    }
+
+    #[test]
+    fn cancel_move_without_a_prior_begin_move_leaves_the_order_unchanged() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4]);
+        rows.pick_up(2);
+        rows.move_up();
+
+        rows.cancel_move();
+
+        assert_eq!(rows.order(), [2, 1, 3, 4]);
+        assert_eq!(rows.moving(), None);
     }
 
     #[test]

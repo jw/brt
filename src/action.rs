@@ -43,8 +43,12 @@ pub enum Action {
     ToggleComponent(u8),
     /// Switch to [`crate::app::Mode::Move`], to reorder the numbered rows.
     EnterMoveMode,
-    /// Switch back to [`crate::app::Mode::Home`], dropping whatever was picked.
+    /// Stop moving, keeping (and saving) the current row order.
     ExitMoveMode,
+    /// Stop moving, discarding any reordering done since
+    /// [`EnterMoveMode`](Action::EnterMoveMode) — the row order reverts to
+    /// what it was before.
+    CancelMoveMode,
     /// While in move mode, picks up the numbered row this action names, so
     /// `MoveComponentUp`/`MoveComponentDown` know which one to shift.
     PickComponent(u8),

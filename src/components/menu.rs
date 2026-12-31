@@ -69,7 +69,7 @@ impl Component for MenuBar<'_> {
                     self.move_hint = MoveHint::Moving(number);
                 }
             }
-            Action::ExitMoveMode => {
+            Action::ExitMoveMode | Action::CancelMoveMode => {
                 self.move_hint = MoveHint::Hidden;
                 self.mode = Mode::Home;
             }
@@ -242,6 +242,16 @@ mod tests {
     }
 
     #[test]
+    fn canceling_move_mode_sets_mode_back_to_home() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+
+        menu.update(Action::CancelMoveMode).unwrap();
+
+        assert_eq!(menu.mode, Mode::Home);
+    }
+
+    #[test]
     fn entering_filter_mode_sets_mode_to_filter() {
         let mut menu = MenuBar::default();
 
@@ -307,6 +317,17 @@ mod tests {
         menu.update(Action::PickComponent(2)).unwrap();
 
         menu.update(Action::ExitMoveMode).unwrap();
+
+        assert_eq!(menu.move_hint, MoveHint::Hidden);
+    }
+
+    #[test]
+    fn canceling_move_mode_hides_the_hint_again() {
+        let mut menu = MenuBar::default();
+        menu.update(Action::EnterMoveMode).unwrap();
+        menu.update(Action::PickComponent(2)).unwrap();
+
+        menu.update(Action::CancelMoveMode).unwrap();
 
         assert_eq!(menu.move_hint, MoveHint::Hidden);
     }

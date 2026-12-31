@@ -65,15 +65,18 @@ proc(`5`) — can be reordered top to bottom. Press `m` to enter move mode:
 |---|---|
 | `1` `2` `3` `4` `5` | Pick up that row |
 | `Up` / `Down` | Shift the picked-up row one slot, wrapping past the top/bottom instead of stopping there |
-| `m`, `Esc` | Drop the row and return to normal use |
+| `m`, `Enter`, `Space` | Drop the row and keep the new order |
+| `Esc` | Cancel: drop the row and restore the order from before you pressed `m` |
 
 The menu bar shows a hint in place of its usual `Options | Help | Move |
 Quit` text while move mode is active. The debug panel and the menu bar
 itself always stay at the bottom; only the five numbered rows move.
 
 The resulting order is written to `brt.toml` as `component_order` (see
-below) when you drop a row, so it's kept the next time you start brt —
-only the rows still visible are written; a hidden one stays hidden.
+below) when you confirm with `m`/`Enter`/`Space`, so it's kept the next
+time you start brt — only the rows still visible are written; a hidden
+one stays hidden. Canceling with `Esc` writes nothing: any reordering
+done during that move-mode session is discarded.
 
 `m` does nothing with every numbered row hidden (so the about screen is
 showing instead): there's nothing to pick up and move.

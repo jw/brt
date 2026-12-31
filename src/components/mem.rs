@@ -124,7 +124,7 @@ impl Component for MemComponent {
                 Err(err) => error!("Failed to read /proc/meminfo: {err:?}"),
             },
             Action::PickComponent(number) => self.is_picked = number == NUMBER,
-            Action::ExitMoveMode => self.is_picked = false,
+            Action::ExitMoveMode | Action::CancelMoveMode => self.is_picked = false,
             _ => {}
         }
         Ok(None)
@@ -248,6 +248,16 @@ mod tests {
         component.update(Action::PickComponent(2)).unwrap();
 
         component.update(Action::ExitMoveMode).unwrap();
+
+        assert!(!component.is_picked);
+    }
+
+    #[test]
+    fn canceling_move_mode_drops_this_mem_panel() {
+        let mut component = MemComponent::default();
+        component.update(Action::PickComponent(2)).unwrap();
+
+        component.update(Action::CancelMoveMode).unwrap();
 
         assert!(!component.is_picked);
     }
