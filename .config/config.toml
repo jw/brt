@@ -1,8 +1,9 @@
 # How often the data panels refresh, in milliseconds. `--update-rate`
 # (refreshes per second) overrides this when given.
 update_ms = 1000
-# Top-to-bottom stacking order of the 5 movable rows: 1=cpu, 2=mem,
-# 3=disk, 4=net, 5=processes. Must name each exactly once.
+# Top-to-bottom stacking order of the visible movable rows: 1=cpu,
+# 2=mem, 3=disk, 4=net, 5=processes. Any left out starts hidden (same
+# as toggling it off with its number key right after launch).
 component_order = [1, 2, 3, 4, 5]
 # Border color for the row currently picked up in move mode.
 move_highlight_color = "yellow"

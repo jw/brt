@@ -1,7 +1,8 @@
 use super::battery::BatteryComponent;
 use super::{highlighted_key, Component};
 use crate::action::Action;
-use crate::app::{no_table_visible, Mode};
+use crate::app::{hidden_from_component_order, no_table_visible, Mode};
+use crate::config::Config;
 use chrono::{DateTime, Local};
 use color_eyre::Result;
 use ratatui::prelude::*;
@@ -46,6 +47,17 @@ pub struct MenuBar<'a> {
 }
 
 impl Component for MenuBar<'_> {
+    /// Seeds `hidden_components` from the starting `component_order`
+    /// (`App` derives its own hidden set the same way, in
+    /// `RowArrangement::from_component_order`, but never broadcasts it as
+    /// `Action::ToggleComponent`s) — otherwise "Move" stays enabled in the
+    /// very first frame even when every row starts hidden, until some
+    /// later toggle happens to catch this up.
+    fn register_config_handler(&mut self, config: Config) -> Result<()> {
+        self.hidden_components = hidden_from_component_order(&config.config.component_order);
+        Ok(())
+    }
+
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
         match action {
             Action::EnterMoveMode => {
@@ -420,6 +432,39 @@ mod tests {
                 buffer.cell((x, 0)).unwrap().fg,
                 Color::DarkGray,
                 "expected \"Move\" grayed out at column {x}"
+            );
+        }
+    }
+
+    #[test]
+    fn register_config_handler_grays_out_move_from_the_first_frame_when_component_order_hides_everything(
+    ) {
+        // Reproduces a real bug: at startup, `App` derives its own hidden
+        // set straight from `component_order` (never a broadcast
+        // `Action::ToggleComponent`, which is the only other way this
+        // menu bar learns about hidden rows), so without this handler
+        // "Move" stayed red/enabled even with `component_order = []`.
+        let mut menu = MenuBar::default();
+        let config = Config {
+            config: crate::config::AppConfig {
+                component_order: vec![],
+                ..crate::config::AppConfig::default()
+            },
+            ..Config::default()
+        };
+
+        menu.register_config_handler(config).unwrap();
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for x in [24u16, 25, 26, 27] {
+            assert_eq!(
+                buffer.cell((x, 0)).unwrap().fg,
+                Color::DarkGray,
+                "expected \"Move\" grayed out at column {x} from the first frame"
             );
         }
     }

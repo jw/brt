@@ -45,7 +45,7 @@ is an interval in *milliseconds*: `--update-rate 2` is the same as
 | `+` | Refresh less often (interval +100 ms) |
 | `-` | Refresh more often (interval −100 ms, down to 100 ms) |
 | `d` | Show or hide the debug panel (fps/tick readout plus recent logs; only when `debug = true`, see below) |
-| `1` `2` `3` `4` `5` | Show or hide that numbered row (cpu/mem/disk/net/proc) |
+| `1` `2` `3` `4` `5` | Show or hide that numbered row (cpu/mem/disk/net/proc); hiding all five shows an about screen instead |
 | `m` | Enter move mode, to reorder the numbered rows |
 
 The current refresh interval is shown in the CPU panel. The cpu, mem, disk,
@@ -72,7 +72,11 @@ Quit` text while move mode is active. The debug panel and the menu bar
 itself always stay at the bottom; only the five numbered rows move.
 
 The resulting order is written to `brt.toml` as `component_order` (see
-below) when you drop a row, so it's kept the next time you start brt.
+below) when you drop a row, so it's kept the next time you start brt —
+only the rows still visible are written; a hidden one stays hidden.
+
+`m` does nothing with every numbered row hidden (so the about screen is
+showing instead): there's nothing to pick up and move.
 
 ## Configuration
 
@@ -96,8 +100,15 @@ keeps its built-in default. Top-level keys must come before any `[section]`.
 |---|---|---|
 | `update_ms` | Data refresh interval in milliseconds; must be greater than 0 | `1000` |
 | `debug` | Log at debug level and enable the debug panel (`d`) | `false` |
-| `component_order` | Top-to-bottom order of the 5 numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=net, `5`=proc; must contain each exactly once. Rewritten automatically when you drop a row in move mode | `[1, 2, 3, 4, 5]` |
+| `component_order` | Top-to-bottom order of the *visible* numbered rows: `1`=cpu, `2`=mem, `3`=disk, `4`=net, `5`=proc. Any left out starts hidden, same as pressing its number key right after launch — e.g. `[1, 2, 5]` shows only cpu/mem/proc, in that order. Rewritten automatically (only the visible ones) when you drop a row in move mode | `[1, 2, 3, 4, 5]` |
 | `move_highlight_color` | Border color of the row currently picked up in move mode | `"yellow"` |
+
+If you're upgrading a `brt.toml` written before a numbered row existed
+(e.g. before `net` was added as `4`, which pushed `proc` from `4` to
+`5`), note that an old, shorter `component_order` now hides whatever
+number it doesn't mention — including `5`/proc, if your old list
+happens to only go up to the old `4`. Add the missing number(s) back
+to the list, or press the matching key, to show them again.
 
 Recognized colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
 `cyan`, `white`, their `"bright_"`-prefixed brighter variants (e.g.

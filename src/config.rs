@@ -32,9 +32,13 @@ pub struct AppConfig {
     /// `config.toml` provides the default, and [`Config::new`] rejects `0`.
     #[serde(default)]
     pub update_ms: u64,
-    /// Top-to-bottom stacking order of the 5 movable rows (1=cpu, 2=mem,
-    /// 3=disk, 4=net, 5=processes); must name each exactly once. Changed at
-    /// runtime by move mode (see `App`); this is just its starting point.
+    /// Top-to-bottom stacking order of the visible movable rows (1=cpu,
+    /// 2=mem, 3=disk, 4=net, 5=processes); any of `1..=5` left out starts
+    /// hidden (same as toggling it off with its number key right after
+    /// launch) — see `RowArrangement::from_component_order` in `app.rs`,
+    /// which turns this into the full order plus the hidden set. Changed at
+    /// runtime by move mode and the `1`-`5` keys (see `App`); this is just
+    /// its starting point.
     #[serde(
         default = "default_component_order",
         deserialize_with = "deserialize_component_order"
@@ -104,18 +108,23 @@ pub fn save_component_order(order: &[u8], config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Rejects anything that isn't a permutation of `[1, 2, 3, 4, 5]` — `App`
-/// indexes into this positionally and assumes exactly those 5 numbers.
+/// Rejects anything containing a number outside `1..=5` or more than once;
+/// `App` indexes into this positionally and assumes each of those 5
+/// numbers at most once. Accepts a short list (naming only some of
+/// `1..=5`), or even an empty one, as-is — the numbers left out are
+/// what `RowArrangement::from_component_order` (`app.rs`) hides by
+/// default, not something this layer completes or judges.
 fn deserialize_component_order<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
 where
     D: Deserializer<'de>,
 {
     let order = Vec::<u8>::deserialize(deserializer)?;
-    let mut sorted = order.clone();
-    sorted.sort_unstable();
-    if sorted != [1, 2, 3, 4, 5] {
+    let mut deduped = order.clone();
+    deduped.sort_unstable();
+    deduped.dedup();
+    if deduped.len() != order.len() || deduped.iter().any(|n| !(1..=5).contains(n)) {
         return Err(serde::de::Error::custom(format!(
-            "component_order must contain exactly 1, 2, 3, 4 and 5, each once, got {order:?}"
+            "component_order must contain each of 1, 2, 3, 4 and 5 at most once, got {order:?}"
         )));
     }
     Ok(order)
@@ -821,6 +830,33 @@ mod tests {
     fn component_order_rejects_a_number_outside_1_to_5() {
         let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 3, 4, 6]");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn component_order_accepts_a_short_list_naming_only_some_components() {
+        // A number left out of `component_order` means "start hidden" (see
+        // `RowArrangement::from_component_order` in `app.rs`) — this layer
+        // just validates, it doesn't complete the list to all 5.
+        let c: Config = toml::from_str("component_order = [1, 2, 5]").unwrap();
+        assert_eq!(c.config.component_order, vec![1, 2, 5]);
+    }
+
+    #[test]
+    fn component_order_rejects_a_duplicate_number_in_a_short_list() {
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 1, 3]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn component_order_rejects_a_number_outside_1_to_5_in_a_short_list() {
+        let result: Result<Config, _> = toml::from_str("component_order = [1, 2, 6]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn component_order_accepts_an_empty_list() {
+        let c: Config = toml::from_str("component_order = []").unwrap();
+        assert_eq!(c.config.component_order, Vec::<u8>::new());
     }
 
     #[test]
