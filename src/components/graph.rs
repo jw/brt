@@ -149,4 +149,16 @@ mod tests {
         let pair = char::from_u32(0x28F4).unwrap();
         assert_eq!(graph, format!("{lone}{pair}"));
     }
+
+    #[test]
+    fn braille_graph_with_5_samples_produces_a_lone_leading_char_then_two_pairs() {
+        // Heights 1,2,3,4,3 (as dot heights): the oldest sample stays
+        // unpaired and leading; the rest form 2 ordinary pairs.
+        let graph = braille_graph(&[25.0, 50.0, 75.0, 100.0, 75.0]);
+
+        let lone = char::from_u32(0x2880).unwrap();
+        let pair_1 = char::from_u32(0x28F4).unwrap();
+        let pair_2 = char::from_u32(0x28F7).unwrap();
+        assert_eq!(graph, format!("{lone}{pair_1}{pair_2}"));
+    }
 }
