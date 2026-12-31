@@ -1,7 +1,7 @@
 use super::battery::BatteryComponent;
 use super::{highlighted_key, Component};
 use crate::action::Action;
-use crate::app::{no_table_visible, resolve_hidden, Mode};
+use crate::app::{fewer_than_two_rows_visible, resolve_hidden, Mode};
 use crate::config::Config;
 use chrono::{DateTime, Local};
 use color_eyre::Result;
@@ -34,8 +34,8 @@ pub struct MenuBar<'a> {
     /// What to show in place of the usual menu items while move mode is active.
     move_hint: MoveHint,
     /// Mirrors [`crate::app::App`]'s own `hidden_components`, tracked here
-    /// too so the menu can gray out "Move" once [`no_table_visible`] (there's
-    /// nothing left to pick up and move).
+    /// too so the menu can gray out "Move" once [`fewer_than_two_rows_visible`]
+    /// (there's nothing, or only one row, left to pick up and move).
     hidden_components: HashSet<u8>,
     /// Refreshed on [`Action::Render`], not every tick, so it only
     /// recomputes as often as it's drawn (moved here from `CpuComponent`).
@@ -100,7 +100,7 @@ impl Component for MenuBar<'_> {
             Some(hint) => Line::raw(format!("{} | {hint}", mode_label(self.mode))),
             None => {
                 let mut spans = vec![Span::raw(format!("{} | ", mode_label(self.mode)))];
-                spans.extend(menu_line(no_table_visible(&self.hidden_components)).spans);
+                spans.extend(menu_line(fewer_than_two_rows_visible(&self.hidden_components)).spans);
                 Line::from(spans)
             }
         };
@@ -455,6 +455,30 @@ mod tests {
     fn draw_renders_the_move_item_grayed_out_once_every_row_is_hidden() {
         let mut menu = MenuBar::default();
         for number in 1..=5 {
+            menu.update(Action::ToggleComponent(number)).unwrap();
+        }
+        // Wide enough that the centered clock doesn't overlap the
+        // mode-label-prefixed menu items.
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
+
+        terminal
+            .draw(|frame| menu.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        for x in [24u16, 25, 26, 27] {
+            assert_eq!(
+                buffer.cell((x, 0)).unwrap().fg,
+                Color::DarkGray,
+                "expected \"Move\" grayed out at column {x}"
+            );
+        }
+    }
+
+    #[test]
+    fn draw_renders_the_move_item_grayed_out_when_only_one_row_is_visible() {
+        let mut menu = MenuBar::default();
+        for number in 1..=4 {
             menu.update(Action::ToggleComponent(number)).unwrap();
         }
         // Wide enough that the centered clock doesn't overlap the

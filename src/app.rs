@@ -220,6 +220,13 @@ impl RowArrangement {
     fn no_table_visible(&self) -> bool {
         no_table_visible(&self.hidden)
     }
+
+    /// True with fewer than 2 of the 5 movable rows visible — i.e.
+    /// there's nothing (or only one row) to reorder, so move mode
+    /// shouldn't activate.
+    fn move_disabled(&self) -> bool {
+        fewer_than_two_rows_visible(&self.hidden)
+    }
 }
 
 /// The app's clock rates: ticks (internal bookkeeping), frames (screen
@@ -418,13 +425,14 @@ impl App {
 
     fn handle_actions(&mut self, tui: &mut Tui) -> Result<()> {
         while let Ok(action) = self.action_rx.try_recv() {
-            // There's nothing to pick up and move with every row hidden
-            // (the about screen is showing instead, see
-            // `RowArrangement::no_table_visible`) — drop the action instead
+            // There's nothing to reorder with fewer than 2 rows visible —
+            // either none (the about screen is showing instead, see
+            // `RowArrangement::no_table_visible`) or just one, with no
+            // other row to swap it against — so drop the action instead
             // of letting it reach the `match` below or the broadcast to
             // every component afterward, which would otherwise still flip
             // e.g. `MenuBar`'s own independent move-mode state.
-            if action == Action::EnterMoveMode && self.rows.no_table_visible() {
+            if action == Action::EnterMoveMode && self.rows.move_disabled() {
                 continue;
             }
             if action != Action::Tick && action != Action::Render {
@@ -569,6 +577,13 @@ fn effective_row_size(hidden: &HashSet<u8>, number: u8, natural: RowSize) -> Row
 /// since there's nothing left to pick up and move.
 pub(crate) fn no_table_visible(hidden: &HashSet<u8>) -> bool {
     (1..=5).all(|n| hidden.contains(&n))
+}
+
+/// True with fewer than 2 of the 5 movable rows visible: either none (see
+/// [`no_table_visible`]) or just one, which is also too few to reorder.
+/// Also used by [`crate::components::menu::MenuBar`] to gray out "Move".
+pub(crate) fn fewer_than_two_rows_visible(hidden: &HashSet<u8>) -> bool {
+    (1..=5).filter(|n| !hidden.contains(n)).count() < 2
 }
 
 /// Resolves which rows start hidden, from a starting
@@ -967,6 +982,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_actions_enter_move_mode_is_a_no_op_when_only_one_row_is_visible() {
+        // With just one row left to show, there's nothing to reorder it
+        // relative to — move mode shouldn't activate.
+        let config = Config {
+            config: AppConfig {
+                component_order: vec![1],
+                ..AppConfig::default()
+            },
+            ..Config::default()
+        };
+        let mut app = App::new(4.0, 60.0, 5.0, config).unwrap();
+        let mut tui = Tui::new_for_test().unwrap();
+        app.action_tx.send(Action::EnterMoveMode).unwrap();
+
+        app.handle_actions(&mut tui).unwrap();
+
+        assert_eq!(app.mode, Mode::Home);
+    }
+
+    #[tokio::test]
     async fn handle_actions_exit_move_mode_switches_back_to_home_and_drops_the_pick() {
         use_isolated_config_dir();
         let mut app = App::new(4.0, 60.0, 5.0, Config::default()).unwrap();
@@ -1300,6 +1335,27 @@ mod tests {
     }
 
     #[test]
+    fn fewer_than_two_rows_visible_is_false_with_two_rows_shown() {
+        let hidden = HashSet::from([1, 2, 3]);
+
+        assert!(!fewer_than_two_rows_visible(&hidden));
+    }
+
+    #[test]
+    fn fewer_than_two_rows_visible_is_true_with_only_one_row_shown() {
+        let hidden = HashSet::from([1, 2, 3, 4]);
+
+        assert!(fewer_than_two_rows_visible(&hidden));
+    }
+
+    #[test]
+    fn fewer_than_two_rows_visible_is_true_with_no_rows_shown() {
+        let hidden = HashSet::from([1, 2, 3, 4, 5]);
+
+        assert!(fewer_than_two_rows_visible(&hidden));
+    }
+
+    #[test]
     fn shift_component_swaps_with_its_neighbor_below() {
         let mut order = vec![1, 2, 3, 4];
 
@@ -1527,6 +1583,18 @@ mod tests {
         }
 
         assert!(rows.no_table_visible());
+    }
+
+    #[test]
+    fn row_arrangement_move_disabled_once_only_one_row_remains_visible() {
+        let mut rows = RowArrangement::new(vec![1, 2, 3, 4, 5]);
+        assert!(!rows.move_disabled());
+
+        for number in [1, 2, 3, 4] {
+            rows.toggle_hidden(number);
+        }
+
+        assert!(rows.move_disabled());
     }
 
     #[test]
