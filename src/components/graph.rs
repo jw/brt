@@ -136,4 +136,17 @@ mod tests {
 
         assert_eq!(graph, char::from_u32(0x28A0).unwrap().to_string());
     }
+
+    #[test]
+    fn braille_graph_with_an_odd_count_pairs_the_two_newest_samples_together() {
+        // 3 samples: the oldest (25.0) goes unpaired (right dot only); the
+        // two newest (50.0, 75.0) still pair up normally, proving the
+        // pairing is anchored to the newest end, not just a flipped dot
+        // side on a lone trailing sample.
+        let graph = braille_graph(&[25.0, 50.0, 75.0]);
+
+        let lone = char::from_u32(0x2880).unwrap();
+        let pair = char::from_u32(0x28F4).unwrap();
+        assert_eq!(graph, format!("{lone}{pair}"));
+    }
 }
