@@ -56,15 +56,28 @@ fn dot_height(pct: f64) -> usize {
 
 /// Renders a %-over-time history as Braille bar-graph characters, two
 /// samples (older, newer) packed per character for double the horizontal
-/// density of a one-sample-per-character scheme.
+/// density of a one-sample-per-character scheme. Pairing is anchored to
+/// the newest sample: with an odd sample count, it's the oldest one that
+/// goes without a partner, shown alone with just its right dot (the
+/// newest sample is always part of a full pair, flush against the right
+/// edge), rather than the newest sample going unpaired.
 pub fn braille_graph(history: &[f64]) -> String {
-    history
-        .chunks(2)
-        .map(|pair| {
+    let (lone_oldest, rest) = if history.len() % 2 == 1 {
+        history.split_first().unwrap()
+    } else {
+        (&0.0, history)
+    };
+    let lone_char = (history.len() % 2 == 1).then(|| {
+        let right = RIGHT_DOTS[dot_height(*lone_oldest)];
+        char::from_u32(0x2800 | right as u32).unwrap()
+    });
+    lone_char
+        .into_iter()
+        .chain(rest.chunks(2).map(|pair| {
             let left = LEFT_DOTS[dot_height(pair[0])];
             let right = pair.get(1).map_or(0, |&p| RIGHT_DOTS[dot_height(p)]);
             char::from_u32(0x2800 | left as u32 | right as u32).unwrap()
-        })
+        }))
         .collect()
 }
 
@@ -118,9 +131,9 @@ mod tests {
     }
 
     #[test]
-    fn braille_graph_renders_a_trailing_unpaired_sample_with_only_its_left_dots() {
+    fn braille_graph_renders_a_leading_unpaired_sample_with_only_its_right_dot() {
         let graph = braille_graph(&[50.0]);
 
-        assert_eq!(graph, char::from_u32(0x2844).unwrap().to_string());
+        assert_eq!(graph, char::from_u32(0x28A0).unwrap().to_string());
     }
 }
