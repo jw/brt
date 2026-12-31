@@ -33,17 +33,47 @@ fn disk_percentage(total: u64, available: u64) -> f64 {
     }
 }
 
-/// Formats one disk as `"{mount_point:<14.14}" + bar + " {used}/{total} {percent}%"`,
-/// sizing the bar to fill whatever width is left after the text.
-fn disk_line<'a>(mount_point: &str, total: u64, available: u64, width: u16) -> Line<'a> {
+/// Formats one disk's `" {used}/{total} {percent}%"` text (everything
+/// after the bar). Humansize picks whatever unit keeps the number small,
+/// so this is naturally a different length for, say, a disk a few
+/// gigabytes in size versus one a few terabytes — see [`max_suffix_width`].
+fn disk_suffix(total: u64, available: u64) -> String {
     let used = total.saturating_sub(available);
     let pct = disk_percentage(total, available);
-    let prefix = format!("{mount_point:<14.14}");
-    let suffix = format!(
+    format!(
         " {}/{} {pct:>3.0}%",
         format_size(used, humansize_options()),
         format_size(total, humansize_options())
-    );
+    )
+}
+
+/// The widest [`disk_suffix`] among `disks` (each a `(total, available)`
+/// pair); 0 for an empty slice.
+fn max_suffix_width(disks: &[(u64, u64)]) -> usize {
+    disks
+        .iter()
+        .map(|&(total, available)| disk_suffix(total, available).chars().count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Formats one disk as `"{mount_point:<14.14}" + bar + " {used}/{total} {percent}%"`,
+/// sizing the bar to fill whatever width is left after the text.
+/// `suffix_width` pads the right-hand text out to a common width across
+/// every disk in the panel (see [`max_suffix_width`]), so a disk with a
+/// shorter used/total string doesn't get a longer, mismatched bar than
+/// its neighbors.
+fn disk_line<'a>(
+    mount_point: &str,
+    total: u64,
+    available: u64,
+    width: u16,
+    suffix_width: usize,
+) -> Line<'a> {
+    let pct = disk_percentage(total, available);
+    let prefix = format!("{mount_point:<14.14}");
+    let suffix_text = disk_suffix(total, available);
+    let suffix = format!("{suffix_text:>suffix_width$}");
     let text_width = prefix.chars().count() + suffix.chars().count();
     let bar_width = (width as usize).saturating_sub(text_width);
     let mut spans = vec![Span::raw(prefix)];
@@ -122,11 +152,14 @@ impl Component for DiskComponent {
         // -2 for the left/right border columns the block's inner area excludes.
         let width = area.width.saturating_sub(2);
 
-        let lines: Vec<Line> = self
-            .disks
-            .as_ref()
-            .map(visible_disks)
-            .unwrap_or_default()
+        let disks = self.disks.as_ref().map(visible_disks).unwrap_or_default();
+        let suffix_width = max_suffix_width(
+            &disks
+                .iter()
+                .map(|disk| (disk.total_space(), disk.available_space()))
+                .collect::<Vec<_>>(),
+        );
+        let lines: Vec<Line> = disks
             .into_iter()
             .map(|disk| {
                 disk_line(
@@ -134,6 +167,7 @@ impl Component for DiskComponent {
                     disk.total_space(),
                     disk.available_space(),
                     width,
+                    suffix_width,
                 )
             })
             .collect();
@@ -205,13 +239,51 @@ mod tests {
 
     #[test]
     fn disk_line_truncates_a_long_mount_point_to_keep_the_bar_aligned() {
-        let line = disk_line("/very/long/mount/point/path", 100, 50, 80);
+        let line = disk_line("/very/long/mount/point/path", 100, 50, 80, 0);
 
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
             text.starts_with("/very/long/mo"),
             "mount point should be truncated to 14 chars, got: {text:?}"
         );
+    }
+
+    fn bar_length(line: &Line) -> usize {
+        line.spans.iter().filter(|s| s.content == "■").count()
+    }
+
+    #[test]
+    fn disk_line_pads_the_suffix_to_the_given_width() {
+        // A tiny disk's used/total text ("250B/500B") is much shorter
+        // than a huge one's ("3.6TiB/4.5TiB") — without padding to a
+        // common width, the bar would eat that difference and come out a
+        // different length for each disk.
+        let small = disk_line("/a", 500, 250, 80, 19);
+        let large = disk_line("/b", 5_000_000_000_000, 1_000_000_000_000, 80, 19);
+
+        assert_eq!(bar_length(&small), bar_length(&large));
+    }
+
+    #[test]
+    fn max_suffix_width_is_the_widest_suffix_among_the_given_disks() {
+        let small = disk_suffix(500, 250).chars().count();
+        let large = disk_suffix(5_000_000_000_000, 1_000_000_000_000)
+            .chars()
+            .count();
+        assert_ne!(
+            small, large,
+            "test setup should pick disks with differing suffix widths"
+        );
+
+        assert_eq!(
+            max_suffix_width(&[(500, 250), (5_000_000_000_000, 1_000_000_000_000)]),
+            small.max(large)
+        );
+    }
+
+    #[test]
+    fn max_suffix_width_is_zero_for_no_disks() {
+        assert_eq!(max_suffix_width(&[]), 0);
     }
 
     #[test]
