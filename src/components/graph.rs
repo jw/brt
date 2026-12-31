@@ -62,20 +62,17 @@ fn dot_height(pct: f64) -> usize {
 /// newest sample is always part of a full pair, flush against the right
 /// edge), rather than the newest sample going unpaired.
 pub fn braille_graph(history: &[f64]) -> String {
-    let (lone_oldest, rest) = if history.len() % 2 == 1 {
-        history.split_first().unwrap()
+    let (lone, rest) = if history.len() % 2 == 1 {
+        let (oldest, rest) = history.split_first().unwrap();
+        let right = RIGHT_DOTS[dot_height(*oldest)];
+        (Some(char::from_u32(0x2800 | right as u32).unwrap()), rest)
     } else {
-        (&0.0, history)
+        (None, history)
     };
-    let lone_char = (history.len() % 2 == 1).then(|| {
-        let right = RIGHT_DOTS[dot_height(*lone_oldest)];
-        char::from_u32(0x2800 | right as u32).unwrap()
-    });
-    lone_char
-        .into_iter()
+    lone.into_iter()
         .chain(rest.chunks(2).map(|pair| {
             let left = LEFT_DOTS[dot_height(pair[0])];
-            let right = pair.get(1).map_or(0, |&p| RIGHT_DOTS[dot_height(p)]);
+            let right = RIGHT_DOTS[dot_height(pair[1])];
             char::from_u32(0x2800 | left as u32 | right as u32).unwrap()
         }))
         .collect()
