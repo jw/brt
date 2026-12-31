@@ -10,6 +10,7 @@ use humansize::{format_size, FormatSizeOptions, BINARY};
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use std::path::Path;
 use sysinfo::{Disk, Disks};
 use tracing::error;
 
@@ -82,13 +83,24 @@ fn disk_line<'a>(
     Line::from(spans)
 }
 
+/// An AppImage mounts its own contents read-only via FUSE while it runs,
+/// at a path the AppImage runtime itself names following this exact
+/// `/tmp/.mount_<name><random>` convention (its own `mkdtemp`-style
+/// scheme, confirmed against a real AppImage in issue #128) — not a real
+/// disk, so excluded the same way `overlay` is below.
+fn is_appimage_self_mount(mount_point: &Path) -> bool {
+    mount_point.to_string_lossy().starts_with("/tmp/.mount_")
+}
+
 // `overlay` (Docker/container union mounts) isn't in sysinfo's own
 // pseudo-filesystem exclusion list; each running container adds one,
 // cluttering the panel with entries that just duplicate their backing
 // disk (and sometimes report 0 total space, e.g. under nested
 // containers). A 0-byte disk is never informative either way.
 fn is_real_disk(disk: &Disk) -> bool {
-    disk.total_space() > 0 && disk.file_system() != "overlay"
+    disk.total_space() > 0
+        && disk.file_system() != "overlay"
+        && !is_appimage_self_mount(disk.mount_point())
 }
 
 /// Disks worth displaying, sorted by mount point for stable ordering
@@ -234,7 +246,25 @@ mod tests {
         for disk in visible_disks(&disks) {
             assert_ne!(disk.file_system(), "overlay");
             assert!(disk.total_space() > 0);
+            assert!(!is_appimage_self_mount(disk.mount_point()));
         }
+    }
+
+    #[test]
+    fn is_appimage_self_mount_matches_the_appimage_runtime_s_own_mount_point_convention() {
+        // Real example from issue #128: PrismLauncher's AppImage mounts
+        // its own contents read-only via FUSE at a path the AppImage
+        // runtime itself names, following this exact prefix convention.
+        assert!(is_appimage_self_mount(Path::new(
+            "/tmp/.mount_Prism_OJPAgH"
+        )));
+    }
+
+    #[test]
+    fn is_appimage_self_mount_does_not_match_an_unrelated_tmp_path() {
+        assert!(!is_appimage_self_mount(Path::new("/tmp/something_else")));
+        assert!(!is_appimage_self_mount(Path::new("/")));
+        assert!(!is_appimage_self_mount(Path::new("/home/jw")));
     }
 
     #[test]
