@@ -110,15 +110,17 @@ impl RowArrangement {
         }
     }
 
-    /// Builds from [`crate::config::AppConfig::component_order`]: any of
-    /// `1..=5` not in `explicit` starts hidden, and `order` is `explicit`
-    /// with those same numbers appended afterward (in ascending order) so
-    /// it's always a full 5-permutation — `App::render` hard-indexes
-    /// `order()[0..=4]`. Appending them after only matters for where
-    /// they'll land if later un-hidden; a hidden row never affects the
-    /// stacking order of the rows that are visible.
-    fn from_component_order(explicit: Vec<u8>) -> Self {
-        let hidden = hidden_from_component_order(&explicit);
+    /// Builds from [`crate::config::AppConfig::component_order`] and
+    /// [`crate::config::AppConfig::hidden_components`] — see the latter's
+    /// doc comment for how the two combine via [`resolve_hidden`]. Either
+    /// way, `order` ends up a full 5-permutation (`App::render`
+    /// hard-indexes `order()[0..=4]`): any number neither `explicit` nor
+    /// `hidden_components` names yet is appended afterward, in ascending
+    /// order. Appending them only matters for where they'll land if later
+    /// un-hidden; a hidden row never affects the stacking order of the
+    /// rows that are visible.
+    fn from_component_order(explicit: Vec<u8>, hidden_components: Option<Vec<u8>>) -> Self {
+        let hidden = resolve_hidden(&explicit, &hidden_components);
         let mut order = explicit;
         let missing: Vec<u8> = (1..=5).filter(|n| !order.contains(n)).collect();
         order.extend(missing);
@@ -149,18 +151,13 @@ impl RowArrangement {
         &self.order
     }
 
-    /// `order`, with any currently-hidden numbers filtered out — what
-    /// [`crate::config::save_component_order`] should persist, so a
-    /// component hidden via
-    /// [`Action::ToggleComponent`] or an incomplete starting
-    /// `component_order` doesn't get silently un-hidden the next time the
-    /// user drops a row in [`Mode::Move`].
-    fn visible_order(&self) -> Vec<u8> {
-        self.order
-            .iter()
-            .copied()
-            .filter(|n| !self.is_hidden(*n))
-            .collect()
+    /// `hidden`, sorted ascending — paired with `order()` (unfiltered, so
+    /// a hidden row's position survives too), this is what
+    /// [`crate::config::save_component_order`] should persist.
+    fn hidden_sorted(&self) -> Vec<u8> {
+        let mut hidden: Vec<u8> = self.hidden.iter().copied().collect();
+        hidden.sort_unstable();
+        hidden
     }
 
     #[cfg(test)]
@@ -266,7 +263,10 @@ impl App {
                 Box::new(DebugPanel::default()),
             ],
             about: AboutComponent,
-            rows: RowArrangement::from_component_order(config.config.component_order.clone()),
+            rows: RowArrangement::from_component_order(
+                config.config.component_order.clone(),
+                config.config.hidden_components.clone(),
+            ),
             should_quit: false,
             should_suspend: false,
             config,
@@ -402,6 +402,20 @@ impl App {
         Ok(())
     }
 
+    /// Persists `self.rows`' current order and hidden set to `brt.toml`
+    /// (see [`save_component_order`]), so it survives a restart. Called
+    /// whenever that arrangement changes outside of active dragging:
+    /// [`Action::ToggleComponent`] and [`Action::ExitMoveMode`].
+    fn save_rows(&self) {
+        if let Err(err) = save_component_order(
+            self.rows.order(),
+            &self.rows.hidden_sorted(),
+            &get_config_dir(),
+        ) {
+            warn!("Failed to save component_order to brt.toml: {err:?}");
+        }
+    }
+
     fn handle_actions(&mut self, tui: &mut Tui) -> Result<()> {
         while let Ok(action) = self.action_rx.try_recv() {
             // There's nothing to pick up and move with every row hidden
@@ -426,7 +440,10 @@ impl App {
                 Action::ClearScreen => tui.clear()?,
                 Action::Resize(w, h) => self.handle_resize(tui, w, h)?,
                 Action::Render => self.render(tui)?,
-                Action::ToggleComponent(number) => self.rows.toggle_hidden(number),
+                Action::ToggleComponent(number) => {
+                    self.rows.toggle_hidden(number);
+                    self.save_rows();
+                }
                 Action::EnterMoveMode => {
                     self.mode = Mode::Move;
                     self.rows.begin_move();
@@ -436,11 +453,7 @@ impl App {
                 Action::ExitMoveMode => {
                     self.mode = Mode::Home;
                     self.rows.put_down();
-                    if let Err(err) =
-                        save_component_order(&self.rows.visible_order(), &get_config_dir())
-                    {
-                        warn!("Failed to save component_order to brt.toml: {err:?}");
-                    }
+                    self.save_rows();
                 }
                 Action::CancelMoveMode => {
                     self.mode = Mode::Home;
@@ -558,14 +571,21 @@ pub(crate) fn no_table_visible(hidden: &HashSet<u8>) -> bool {
     (1..=5).all(|n| hidden.contains(&n))
 }
 
-/// `(1..=5)` minus whatever's in `order` — the rows a starting
-/// [`crate::config::AppConfig::component_order`] hides. Shared by
+/// Resolves which rows start hidden, from a starting
+/// [`crate::config::AppConfig::component_order`] and
+/// [`crate::config::AppConfig::hidden_components`]: `hidden_components`
+/// given (`Some`, even `Some(vec![])`) is used verbatim; `None` falls back
+/// to `(1..=5)` minus whatever's in `order` (a short hand-authored
+/// `component_order` with no `hidden_components` at all). Shared by
 /// [`RowArrangement::from_component_order`] and
 /// [`crate::components::menu::MenuBar`]'s own `register_config_handler`,
 /// so the menu bar's "Move" grays out correctly from the very first frame
 /// (not just once a later [`Action::ToggleComponent`] catches it up).
-pub(crate) fn hidden_from_component_order(order: &[u8]) -> HashSet<u8> {
-    (1..=5).filter(|n| !order.contains(n)).collect()
+pub(crate) fn resolve_hidden(order: &[u8], hidden_components: &Option<Vec<u8>>) -> HashSet<u8> {
+    match hidden_components {
+        Some(explicit) => explicit.iter().copied().collect(),
+        None => (1..=5).filter(|n| !order.contains(n)).collect(),
+    }
 }
 
 /// Moves `number` to the slot `delta` away (+1 down, -1 up) from its
@@ -1335,7 +1355,7 @@ mod tests {
 
     #[test]
     fn from_component_order_hides_numbers_missing_from_a_short_list() {
-        let rows = RowArrangement::from_component_order(vec![1, 2, 5]);
+        let rows = RowArrangement::from_component_order(vec![1, 2, 5], None);
 
         assert_eq!(rows.order(), [1, 2, 5, 3, 4]);
         assert!(!rows.is_hidden(1));
@@ -1347,7 +1367,7 @@ mod tests {
 
     #[test]
     fn from_component_order_preserves_the_given_relative_order_of_visible_rows() {
-        let rows = RowArrangement::from_component_order(vec![5, 1]);
+        let rows = RowArrangement::from_component_order(vec![5, 1], None);
 
         assert_eq!(rows.order(), [5, 1, 2, 3, 4]);
         assert!(rows.is_hidden(2));
@@ -1357,7 +1377,7 @@ mod tests {
 
     #[test]
     fn from_component_order_with_the_full_permutation_hides_nothing() {
-        let rows = RowArrangement::from_component_order(vec![2, 1, 4, 3, 5]);
+        let rows = RowArrangement::from_component_order(vec![2, 1, 4, 3, 5], None);
 
         assert_eq!(rows.order(), [2, 1, 4, 3, 5]);
         for number in 1..=5 {
@@ -1367,20 +1387,45 @@ mod tests {
 
     #[test]
     fn from_component_order_with_an_empty_list_hides_everything() {
-        let rows = RowArrangement::from_component_order(vec![]);
+        let rows = RowArrangement::from_component_order(vec![], None);
 
         assert_eq!(rows.order(), [1, 2, 3, 4, 5]);
         assert!(rows.no_table_visible());
     }
 
     #[test]
-    fn visible_order_excludes_hidden_components() {
-        let mut rows = RowArrangement::from_component_order(vec![1, 2, 5]);
-        assert_eq!(rows.visible_order(), vec![1, 2, 5]);
+    fn from_component_order_with_explicit_hidden_components_uses_it_verbatim() {
+        // `hidden_components` present (even as `Some(vec![])`) means
+        // `component_order` is the full stacking order already, hidden
+        // rows included at their own position — unlike the `None` case
+        // above, nothing here is derived from what's missing from it.
+        let rows = RowArrangement::from_component_order(vec![2, 1, 3, 4, 5], Some(vec![2]));
 
-        rows.toggle_hidden(1);
+        assert_eq!(rows.order(), [2, 1, 3, 4, 5]);
+        assert!(rows.is_hidden(2));
+        assert!(!rows.is_hidden(1));
+        assert!(!rows.is_hidden(3));
+    }
 
-        assert_eq!(rows.visible_order(), vec![2, 5]);
+    #[test]
+    fn from_component_order_with_explicit_hidden_components_ignores_what_order_leaves_out() {
+        // Without `hidden_components`, a short `component_order` list
+        // implies "the rest are hidden" (see the `_hides_numbers_missing`
+        // test above). With an explicit `hidden_components`, that
+        // implication doesn't apply: only the named numbers are hidden.
+        let rows = RowArrangement::from_component_order(vec![1, 2, 5], Some(vec![]));
+
+        assert!(!rows.is_hidden(3));
+        assert!(!rows.is_hidden(4));
+    }
+
+    #[test]
+    fn hidden_sorted_returns_the_hidden_numbers_in_ascending_order() {
+        let mut rows = RowArrangement::from_component_order(vec![1, 2, 3, 4, 5], None);
+        rows.toggle_hidden(4);
+        rows.toggle_hidden(2);
+
+        assert_eq!(rows.hidden_sorted(), vec![2, 4]);
     }
 
     #[test]

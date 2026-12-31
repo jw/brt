@@ -1,10 +1,19 @@
 # How often the data panels refresh, in milliseconds. `--update-rate`
 # (refreshes per second) overrides this when given.
 update_ms = 1000
-# Top-to-bottom stacking order of the visible movable rows: 1=cpu,
-# 2=mem, 3=disk, 4=net, 5=processes. Any left out starts hidden (same
-# as toggling it off with its number key right after launch).
+# Top-to-bottom stacking order of the movable rows: 1=cpu, 2=mem,
+# 3=disk, 4=net, 5=processes. Any left out starts hidden (same as
+# toggling it off with its number key right after launch) unless
+# hidden_components (below) is set, in which case component_order is
+# the full order (hidden rows included, at their own position) and
+# hidden_components alone says which are hidden. brt rewrites both
+# together whenever you hide/show a row or drop one in move mode, so
+# a hidden row reappears where it was, even after a restart.
 component_order = [1, 2, 3, 4, 5]
+# Which rows (by the same numbering as component_order) start hidden.
+# Uncomment and list some to hide them, e.g. hidden_components = [3, 4]
+# to start with disk and net hidden.
+# hidden_components = []
 # Border color for the row currently picked up in move mode.
 move_highlight_color = "yellow"
 

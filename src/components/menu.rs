@@ -1,7 +1,7 @@
 use super::battery::BatteryComponent;
 use super::{highlighted_key, Component};
 use crate::action::Action;
-use crate::app::{hidden_from_component_order, no_table_visible, Mode};
+use crate::app::{no_table_visible, resolve_hidden, Mode};
 use crate::config::Config;
 use chrono::{DateTime, Local};
 use color_eyre::Result;
@@ -54,7 +54,10 @@ impl Component for MenuBar<'_> {
     /// very first frame even when every row starts hidden, until some
     /// later toggle happens to catch this up.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
-        self.hidden_components = hidden_from_component_order(&config.config.component_order);
+        self.hidden_components = resolve_hidden(
+            &config.config.component_order,
+            &config.config.hidden_components,
+        );
         Ok(())
     }
 
@@ -488,6 +491,28 @@ mod tests {
                 "expected \"Move\" grayed out at column {x} from the first frame"
             );
         }
+    }
+
+    #[test]
+    fn register_config_handler_seeds_hidden_components_from_an_explicit_hidden_components_list() {
+        // With `hidden_components` present, `component_order` is the full
+        // stacking order (nothing implicitly hidden by omission) — only
+        // the numbers `hidden_components` names should end up hidden.
+        let mut menu = MenuBar::default();
+        let config = Config {
+            config: crate::config::AppConfig {
+                component_order: vec![1, 2, 3, 4, 5],
+                hidden_components: Some(vec![2]),
+                ..crate::config::AppConfig::default()
+            },
+            ..Config::default()
+        };
+
+        menu.register_config_handler(config).unwrap();
+
+        assert!(menu.hidden_components.contains(&2));
+        assert!(!menu.hidden_components.contains(&1));
+        assert!(!menu.hidden_components.contains(&3));
     }
 
     #[test]

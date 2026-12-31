@@ -44,6 +44,16 @@ pub struct AppConfig {
         deserialize_with = "deserialize_component_order"
     )]
     pub component_order: Vec<u8>,
+    /// Which of the five numbered rows start hidden, by number. Absent
+    /// (the default) means "derive hidden from `component_order`: any
+    /// number it leaves out starts hidden" (the hand-authored shorthand
+    /// described above). Present — even as `[]` — means `component_order`
+    /// is instead the full stacking order including hidden rows, each at
+    /// its own last-known position, and hidden is exactly this list; this
+    /// is the round-trippable form `save_component_order` itself writes,
+    /// so a hidden row reappears where it was, even across a restart.
+    #[serde(default, deserialize_with = "deserialize_hidden_components")]
+    pub hidden_components: Option<Vec<u8>>,
     /// Border color for the row currently picked up in move mode.
     #[serde(
         default = "default_move_highlight_color",
@@ -63,6 +73,7 @@ impl Default for AppConfig {
             // Matches the built-in `config.toml`'s `update_ms`, so the two defaults agree.
             update_ms: 1000,
             component_order: default_component_order(),
+            hidden_components: None,
             move_highlight_color: default_move_highlight_color(),
         }
     }
@@ -92,19 +103,40 @@ where
     parse_color(&raw).ok_or_else(|| serde::de::Error::custom(format!("unrecognized color {raw:?}")))
 }
 
-/// Writes `order` as `brt.toml`'s `component_order` under `config_dir`,
-/// creating the file (and `config_dir`, if missing) when neither exists
-/// yet, and leaving everything else already in the file — other keys,
-/// comments, formatting — untouched. Called when the user drops a row in
-/// move mode, so the new order survives a restart.
-pub fn save_component_order(order: &[u8], config_dir: &Path) -> Result<()> {
+/// Writes `order` as `brt.toml`'s `component_order` and `hidden` as its
+/// `hidden_components`, under `config_dir`, creating the file (and
+/// `config_dir`, if missing) when neither exists yet, and leaving
+/// everything else already in the file — other keys, comments, formatting
+/// — untouched. `order` should be the full stacking order (hidden rows
+/// included, each at its own position), paired with `hidden_components`
+/// naming which of them are hidden, so a hidden row reappears where it
+/// was once shown again — see `AppConfig::hidden_components`'s doc
+/// comment. Called when the user drops a row in move mode or hides/shows
+/// one with its number key, so the result survives a restart.
+pub fn save_component_order(order: &[u8], hidden: &[u8], config_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(config_dir)?;
     let path = config_dir.join("brt.toml");
     let existing = std::fs::read_to_string(&path).unwrap_or_default();
     let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
-    let array: toml_edit::Array = order.iter().map(|&n| n as i64).collect();
-    doc["component_order"] = toml_edit::value(array);
+    let to_array =
+        |numbers: &[u8]| -> toml_edit::Array { numbers.iter().map(|&n| n as i64).collect() };
+    doc["component_order"] = toml_edit::value(to_array(order));
+    doc["hidden_components"] = toml_edit::value(to_array(hidden));
     std::fs::write(path, doc.to_string())?;
+    Ok(())
+}
+
+/// Shared by `component_order` and `hidden_components`: both are lists of
+/// row numbers where `App` assumes each of `1..=5` appears at most once.
+fn reject_duplicate_or_out_of_range(numbers: &[u8]) -> std::result::Result<(), String> {
+    let mut deduped = numbers.to_vec();
+    deduped.sort_unstable();
+    deduped.dedup();
+    if deduped.len() != numbers.len() || deduped.iter().any(|n| !(1..=5).contains(n)) {
+        return Err(format!(
+            "must contain each of 1, 2, 3, 4 and 5 at most once, got {numbers:?}"
+        ));
+    }
     Ok(())
 }
 
@@ -119,15 +151,23 @@ where
     D: Deserializer<'de>,
 {
     let order = Vec::<u8>::deserialize(deserializer)?;
-    let mut deduped = order.clone();
-    deduped.sort_unstable();
-    deduped.dedup();
-    if deduped.len() != order.len() || deduped.iter().any(|n| !(1..=5).contains(n)) {
-        return Err(serde::de::Error::custom(format!(
-            "component_order must contain each of 1, 2, 3, 4 and 5 at most once, got {order:?}"
-        )));
-    }
+    reject_duplicate_or_out_of_range(&order)
+        .map_err(|err| serde::de::Error::custom(format!("component_order {err}")))?;
     Ok(order)
+}
+
+/// Rejects anything containing a number outside `1..=5` or more than once,
+/// same as `deserialize_component_order`. Only invoked when the key is
+/// actually present — see `AppConfig::hidden_components`'s doc comment for
+/// why that presence/absence distinction matters.
+fn deserialize_hidden_components<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let hidden = Vec::<u8>::deserialize(deserializer)?;
+    reject_duplicate_or_out_of_range(&hidden)
+        .map_err(|err| serde::de::Error::custom(format!("hidden_components {err}")))?;
+    Ok(Some(hidden))
 }
 
 /// The app's fully-resolved configuration; build with [`Config::new`].
@@ -773,7 +813,7 @@ mod tests {
     fn save_component_order_creates_brt_toml_when_none_exists() {
         let dir = unique_temp_dir();
 
-        save_component_order(&[2, 1, 4, 3, 5], &dir).unwrap();
+        save_component_order(&[2, 1, 4, 3, 5], &[], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         let parsed: Config = toml::from_str(&written).unwrap();
@@ -792,7 +832,7 @@ mod tests {
         )
         .unwrap();
 
-        save_component_order(&[3, 1, 2, 4, 5], &dir).unwrap();
+        save_component_order(&[3, 1, 2, 4, 5], &[], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         assert!(written.contains("# a comment the user wrote"));
@@ -807,12 +847,42 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("brt.toml"), "component_order = [1, 2, 3, 4, 5]\n").unwrap();
 
-        save_component_order(&[5, 4, 3, 2, 1], &dir).unwrap();
+        save_component_order(&[5, 4, 3, 2, 1], &[], &dir).unwrap();
 
         let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
         assert_eq!(written.matches("component_order").count(), 1);
         let parsed: Config = toml::from_str(&written).unwrap();
         assert_eq!(parsed.config.component_order, vec![5, 4, 3, 2, 1]);
+    }
+
+    #[test]
+    fn save_component_order_also_writes_hidden_components() {
+        let dir = unique_temp_dir();
+
+        save_component_order(&[2, 1, 3, 4, 5], &[2, 3], &dir).unwrap();
+
+        let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
+        let parsed: Config = toml::from_str(&written).unwrap();
+        assert_eq!(parsed.config.component_order, vec![2, 1, 3, 4, 5]);
+        assert_eq!(parsed.config.hidden_components, Some(vec![2, 3]));
+    }
+
+    #[test]
+    fn save_component_order_overwrites_an_existing_hidden_components_in_place() {
+        let dir = unique_temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("brt.toml"),
+            "component_order = [1, 2, 3, 4, 5]\nhidden_components = [1]\n",
+        )
+        .unwrap();
+
+        save_component_order(&[5, 4, 3, 2, 1], &[4], &dir).unwrap();
+
+        let written = std::fs::read_to_string(dir.join("brt.toml")).unwrap();
+        assert_eq!(written.matches("hidden_components").count(), 1);
+        let parsed: Config = toml::from_str(&written).unwrap();
+        assert_eq!(parsed.config.hidden_components, Some(vec![4]));
     }
 
     #[test]
@@ -865,6 +935,30 @@ mod tests {
     fn component_order_accepts_an_empty_list() {
         let c: Config = toml::from_str("component_order = []").unwrap();
         assert_eq!(c.config.component_order, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn hidden_components_defaults_to_none_when_absent() {
+        let c = Config::default();
+        assert_eq!(c.config.hidden_components, None);
+    }
+
+    #[test]
+    fn hidden_components_accepts_a_list_of_valid_numbers() {
+        let c: Config = toml::from_str("hidden_components = [2, 4]").unwrap();
+        assert_eq!(c.config.hidden_components, Some(vec![2, 4]));
+    }
+
+    #[test]
+    fn hidden_components_rejects_a_duplicate_number() {
+        let result: Result<Config, _> = toml::from_str("hidden_components = [2, 2]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn hidden_components_rejects_a_number_outside_1_to_5() {
+        let result: Result<Config, _> = toml::from_str("hidden_components = [0]");
+        assert!(result.is_err());
     }
 
     #[test]
