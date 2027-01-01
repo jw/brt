@@ -281,13 +281,17 @@ impl Component for NetComponent {
     /// (matching `processes.rs`'s CPU sparkline convention) — plus a
     /// floating download/upload stats box (current, top and total, each
     /// direction) overlaid near the panel's right edge, matching real
-    /// btop's net panel. `download`/`upload` are the box's own
-    /// top/bottom border titles (its content is just the 3 stat rows per
-    /// direction), echoing how the panel's own border carries its
-    /// `numbered_title`. The box keeps its own fixed height but is
-    /// vertically centered in the panel (see [`box_y_offset`]), so a
-    /// panel taller than the box's minimum doesn't strand it against the
-    /// top border. The box is skipped on a panel too narrow to fit it.
+    /// btop's net panel. The graph itself is narrowed to stop one column
+    /// short of the box (not just visually covered by it), so it never
+    /// renders underneath the box, for the graph's full height — not just
+    /// the rows the box happens to occupy. `download`/`upload` are the
+    /// box's own top/bottom border titles (its content is just the 3
+    /// stat rows per direction), echoing how the panel's own border
+    /// carries its `numbered_title`. The box keeps its own fixed height
+    /// but is vertically centered in the panel (see [`box_y_offset`]), so
+    /// a panel taller than the box's minimum doesn't strand it against
+    /// the top border. The box (and so the graph's narrowing) is skipped
+    /// on a panel too narrow to fit it.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "net").alignment(Alignment::Left))
@@ -302,8 +306,23 @@ impl Component for NetComponent {
         let body_area = block.inner(area);
         frame.render_widget(block, area);
 
+        let box_fits = area.width > NET_BOX_WIDTH && area.height > NET_BOX_HEIGHT;
+        let graph_width = if box_fits {
+            // NET_BOX_WIDTH for the box itself, +1 for the gap column
+            // already used to inset the box from the panel's right
+            // border — so the graph stops flush against that gap,
+            // rather than running underneath the box.
+            body_area.width.saturating_sub(NET_BOX_WIDTH + 1)
+        } else {
+            body_area.width
+        };
+        let graph_area = Rect {
+            width: graph_width,
+            ..body_area
+        };
+
         let [download_area, upload_area] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Fill(1)]).areas(body_area);
+            Layout::vertical([Constraint::Fill(1), Constraint::Fill(1)]).areas(graph_area);
 
         let down_lines = direction_graph_lines(
             &self.down_history,
@@ -331,7 +350,7 @@ impl Component for NetComponent {
             upload_area,
         );
 
-        if area.width > NET_BOX_WIDTH && area.height > NET_BOX_HEIGHT {
+        if box_fits {
             let inner_height = area.height.saturating_sub(2);
             let box_area = Rect {
                 x: area.x + area.width - NET_BOX_WIDTH - 1,
@@ -665,6 +684,39 @@ mod tests {
         for y in 6..=8 {
             assert_eq!(buffer.cell((rightmost_x, y)).unwrap().symbol(), blank);
         }
+    }
+
+    #[test]
+    fn draw_stops_the_graph_one_column_left_of_the_stats_box() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = NetComponent {
+            down_history: VecDeque::from([1.0]),
+            top_down: 8.0,
+            up_history: VecDeque::from([1.0]),
+            top_up: 8.0,
+            ..Default::default()
+        };
+        let area_width = 40;
+        // Tall enough that the box (vertically centered, see
+        // `box_y_offset`) leaves rows above and below it uncovered, so
+        // this also proves the graph stays narrowed for its *entire*
+        // height, not just the rows the box happens to overlap.
+        let area_height = NET_PANEL_HEIGHT + 8;
+        let mut terminal = Terminal::new(TestBackend::new(area_width, area_height)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let box_x = area_width - NET_BOX_WIDTH - 1; // the box's own left border column.
+        let graph_right_x = box_x - 2; // 1-column gap sits at box_x - 1.
+        let y = 2; // near the top of the download half, above the centered box.
+
+        assert_ne!(buffer.cell((graph_right_x, y)).unwrap().symbol(), " ");
+        assert_eq!(buffer.cell((graph_right_x + 1, y)).unwrap().symbol(), " ");
     }
 
     #[test]
