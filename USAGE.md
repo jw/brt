@@ -123,6 +123,39 @@ Recognized colors: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
 Color names are case-insensitive. An unrecognized value is rejected at
 startup.
 
+### Theme
+
+Colors for panel borders, the bar/braille graphs, and the process list's
+highlights live under `[theme]`, in the same color syntax as
+`move_highlight_color` above. `brt.toml` only needs to list the colors
+you want to change — any key you leave out keeps its built-in default,
+the same as every other setting.
+
+| Key | Meaning | Default |
+|---|---|---|
+| `cpu_box` | cpu panel's border color | `"#556d59"` |
+| `mem_box` | mem panel's border color | `"#6c6c4b"` |
+| `disk_box` | disk panel's border color | `"#6c5d4b"` |
+| `net_box` | net panel's border color | `"#5c588d"` |
+| `proc_box` | proc panel's border color | `"#805252"` |
+| `proc_misc` | process list's pid/threads/memory/cpu-sparkline highlight | `"#0de756"` |
+| `kill_confirm_bg` | process list's selected-row background | `"#d45454"` |
+| `meter_bg` | a bar/braille meter's near-idle grey (load at or below 1%) | `"#404040"` |
+| `gradient_low` | bar/braille gradient's low (green) end | `"#77ca9b"` |
+| `gradient_mid` | bar/braille gradient's midpoint | `"#cbc06c"` |
+| `gradient_high` | bar/braille gradient's high (red) end | `"#dc4c4c"` |
+
+These border colors only apply while a panel isn't picked up in move
+mode; `move_highlight_color` (above) still wins over `[theme]` while
+it's picked up.
+
+```toml
+# A bluer cpu border, and a sharper red alarm color at high load.
+[theme]
+cpu_box = "#3a5f8a"
+gradient_high = "#ff0000"
+```
+
 ### Keybindings
 
 Keybindings live under `[keybindings.<mode>]` — `home` for normal use,
@@ -153,6 +186,10 @@ debug = true
 "<j>" = "Down"
 "<k>" = "Up"
 "<s>" = "ToggleProcessSortOrder"
+
+[theme]
+cpu_box = "#3a5f8a"
+gradient_high = "#ff0000"
 ```
 
 The built-in defaults are in [`.config/config.toml`](.config/config.toml).
