@@ -8,7 +8,7 @@ use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WE
 use crate::action::Action;
 use crate::config::{Config, Theme};
 use color_eyre::Result;
-use humansize::{format_size, FormatSizeOptions, BINARY};
+use humansize::{format_size, BaseUnit, FormatSizeOptions, BINARY};
 use ratatui::layout::Rect;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
@@ -35,6 +35,22 @@ fn humansize_options() -> FormatSizeOptions {
         .space_after_value(false)
         .decimal_places(1)
         .decimal_zeroes(0)
+}
+
+/// `bytes_per_sec` as a bit/s string (e.g. `"3.9Kibit/s"`) — binary-scaled
+/// like [`humansize_options`], but in bits rather than bytes, for the net
+/// box's parenthesized bit/s figures (see the reference btop screenshot).
+fn format_bits_per_sec(bytes_per_sec: f64) -> String {
+    let bits_per_sec = (bytes_per_sec * 8.0).round() as u64;
+    format_size(
+        bits_per_sec,
+        FormatSizeOptions::from(BINARY)
+            .base_unit(BaseUnit::Bit)
+            .space_after_value(false)
+            .decimal_places(1)
+            .decimal_zeroes(0)
+            .suffix("/s"),
+    )
 }
 
 /// Excludes the loopback interface (Linux-specific shortcut by name, same
@@ -261,6 +277,11 @@ mod tests {
     #[test]
     fn is_real_interface_includes_a_normal_interface() {
         assert!(is_real_interface(OsStr::new("eth0")));
+    }
+
+    #[test]
+    fn format_bits_per_sec_converts_bytes_to_bits_and_appends_a_per_second_suffix() {
+        assert_eq!(format_bits_per_sec(128.0), "1Kibit/s");
     }
 
     #[test]
