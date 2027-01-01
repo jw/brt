@@ -226,12 +226,14 @@ impl Component for NetComponent {
     /// `disk.rs`'s per-disk count), so `min` is a plain constant, matching
     /// `mem.rs`'s `MEM_PANEL_HEIGHT` pattern. Flexible beyond that (see
     /// [`STAT_PANEL_FLEX_WEIGHT`]) so this panel can grow to fill the
-    /// window whenever sibling rows are hidden.
+    /// window whenever sibling rows are hidden. Weighted twice as heavily
+    /// as its siblings, so it claims twice their share of any leftover
+    /// space.
     fn row_size(&self) -> RowSize {
         RowSize {
             min: NET_PANEL_HEIGHT,
             max: None,
-            percent: STAT_PANEL_FLEX_WEIGHT,
+            percent: 2 * STAT_PANEL_FLEX_WEIGHT,
         }
     }
 }
@@ -241,14 +243,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn row_size_is_flexible_beyond_its_natural_minimum() {
+    fn row_size_claims_twice_the_flex_weight_of_its_siblings() {
         let component = NetComponent::default();
 
         let size = component.row_size();
 
         assert_eq!(size.min, NET_PANEL_HEIGHT);
         assert_eq!(size.max, None);
-        assert_eq!(size.percent, STAT_PANEL_FLEX_WEIGHT);
+        assert_eq!(size.percent, 2 * STAT_PANEL_FLEX_WEIGHT);
     }
 
     #[test]
