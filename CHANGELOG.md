@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.0 — 2027-01-01
+
+- 📝 document the [theme] table and brt.toml overrides in USAGE.md (#15)
+- 🎨 wire Theme into every bar/braille gradient, panel border, and the process list (#15)
+- ✨ add a Theme color palette and [theme] defaults to config.toml (#15)
+- ✨ color braille_graph dots grey below 1% load, then green-to-red by percentage
+- ✨ braille_graph shows at least one dot for any nonzero percentage, not just a blank cell
+- ♻️ simplify braille_graph's odd-count split, dropping the now-impossible unpaired-pair guard
+- ✅ cover the 5-sample odd-count case: lone leading char, then two full pairs
+- ✅ cover the 3-sample odd-count case pairing the two newest samples
+- ✅ braille_graph's odd-count leftover sample is now the oldest, shown right-dot-only
+- ✨ disable move mode when fewer than two rows are visible
+- ✅ cover MenuBar::update forwarding Action::Update to its nested battery component (#121)
+- 🐛 reverse mem panel bar gradient so green is low usage (left), red is high (right)
+- 🐛 filter out AppImage self-mounts (/tmp/.mount_*) from the disk panel (#128)
+- 🐛 pad disk panel's used/total text to a common width so every bar is the same length (#128)
+- ✨ persist component_order and hidden_components on every hide/show, not just move mode
+- ✨ cancel move mode with Esc (reverts order), confirm with Enter/Space (saves)
+- ✨ allow hiding components via brt.toml's component_order (#131)
+
 ## 0.16.0 — 2026-12-31
 
 - 🐛 make LogBuffer::write() trim against its own capacity, not the global constant (#104)
