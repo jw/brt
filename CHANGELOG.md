@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 — 2027-01-01
+
+- ✨ stop the net graph one column left of the stats box
+- 🐛 fill a net graph's partial transition row toward its own baseline edge
+- ✨ give the net box white bold border titles and split its graph at the centerline
+- ✅ add format_bits_per_sec, a binary-scaled bit/s formatter for the net box
+- ✨ give the net panel twice the flex weight of its sibling stat panels
+- 🐛 forward register_config_handler from MenuBar to its nested battery component
+- 🐛 braille_graph now shows a dot at 0% load too, matching btop
+
 ## 0.17.0 — 2027-01-01
 
 - 📝 document the [theme] table and brt.toml overrides in USAGE.md (#15)

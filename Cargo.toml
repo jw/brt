@@ -1,6 +1,6 @@
 [package]
 name = "brt"
-version = "0.17.0"
+version = "0.18.0"
 authors = ["Jan Willems <jw@elevenbits.com>"]
 keywords = ["terminal", "btop"]
 # Linux-only for now (see the `procfs` dependency's comment below).
