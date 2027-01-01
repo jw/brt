@@ -17,6 +17,26 @@ component_order = [1, 2, 3, 4, 5]
 # Border color for the row currently picked up in move mode.
 move_highlight_color = "yellow"
 
+[theme]
+# Per-box border colors (btop-style, unhighlighted). disk_box has no
+# btop equivalent (brt's disk panel doesn't exist in btop) - chosen to
+# sit tonally between mem_box's olive and proc_box's maroon.
+cpu_box = "#556d59"
+mem_box = "#6c6c4b"
+disk_box = "#6c5d4b"
+net_box = "#5c588d"
+proc_box = "#805252"
+# The process list's highlighted columns (pid/threads/mem/cpu sparkline).
+proc_misc = "#0de756"
+# The process list's kill-confirmation row background.
+kill_confirm_bg = "#d45454"
+# The meter/graph "near-idle" grey.
+meter_bg = "#404040"
+# The bar/braille graphs' red<->green gradient stops.
+gradient_low = "#77ca9b"
+gradient_mid = "#cbc06c"
+gradient_high = "#dc4c4c"
+
 [keybindings.home]
 "<q>" = "Quit"
 "<Ctrl-q>" = "Quit"

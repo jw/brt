@@ -57,7 +57,7 @@ pub struct AppConfig {
     /// Border color for the row currently picked up in move mode.
     #[serde(
         default = "default_move_highlight_color",
-        deserialize_with = "deserialize_move_highlight_color"
+        deserialize_with = "deserialize_color"
     )]
     pub move_highlight_color: Color,
 }
@@ -94,8 +94,9 @@ fn default_move_highlight_color() -> Color {
 
 /// Rejects anything `parse_color` doesn't recognize: a rich-style color
 /// word such as `"yellow"`, `"bright_red"`, `"color(123)"`, `"rgb(1,2,3)"`,
-/// `"#1a2b3c"`, or `"default"`.
-fn deserialize_move_highlight_color<'de, D>(deserializer: D) -> Result<Color, D::Error>
+/// `"#1a2b3c"`, or `"default"`. Shared by [`AppConfig::move_highlight_color`]
+/// and every [`Theme`] field.
+fn deserialize_color<'de, D>(deserializer: D) -> Result<Color, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -179,6 +180,11 @@ pub struct Config {
     pub keybindings: KeyBindings,
     #[serde(default)]
     pub styles: Styles,
+    // Read by each component's `register_config_handler`, landing in the
+    // following changesets of #15 — not yet wired up as of this one.
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub theme: Theme,
 }
 
 /// `CARGO_CRATE_NAME`, upper-cased (e.g. `BRT`): the prefix for this
@@ -445,10 +451,12 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
 /// from the `"bold red on blue"`-style string form via [`parse_style()`].
 ///
 /// Nothing reads `Config.styles` yet — this, [`parse_style()`], and
-/// [`process_color_string()`] are scaffolding for the planned theming
-/// feature ([#15](https://github.com/jw/brt/issues/15)). Don't remove
-/// as dead code. Note for whoever implements #15: [`parse_color()`]
-/// speaks the `parse-style` crate's rich-style syntax (`"bright_red"`,
+/// [`process_color_string()`] remain unused scaffolding, left in place
+/// for a possible future per-element bold/underline/background style
+/// feature, distinct from [`Theme`] (the color palette added for
+/// [#15](https://github.com/jw/brt/issues/15)). Don't remove as dead
+/// code. Note for whoever picks this up: [`parse_color()`] speaks the
+/// `parse-style` crate's rich-style syntax (`"bright_red"`,
 /// `"color(123)"`, `"rgb(10,20,30)"`, `"#1a2b3c"`, `"default"`), but
 /// [`process_color_string()`] still strips the older btop-style
 /// space-prefixed `"bold "`/`"underline "`/`"bright "` words before
@@ -457,6 +465,52 @@ pub fn parse_key_sequence(raw: &str) -> Result<Vec<KeyEvent>, String> {
 /// rich-style syntax end-to-end or keep the two-layer approach.
 #[derive(Clone, Debug, Default, Deref, DerefMut)]
 pub struct Styles(pub HashMap<Mode, HashMap<String, Style>>);
+
+/// The color palette ([#15](https://github.com/jw/brt/issues/15)):
+/// a flat `role-name -> color` map, deserialized straight from hex/
+/// rich-style strings via [`deserialize_color()`]. Modeled on btop's own
+/// theme format (`Default_theme` in btop's `btop_theme.cpp`), which is
+/// colors only — no modifiers — so unlike [`Styles`] there's no
+/// `"bold "`/`"on "` string layer to parse.
+///
+/// `gradient_low`/`gradient_mid`/`gradient_high` are the 3-stop
+/// gradient every bar/braille meter interpolates across (see
+/// [`crate::components::graph::block_bar()`] and
+/// [`crate::components::graph::braille_graph()`]), matching btop's
+/// `cpu_start`/`cpu_mid`/`cpu_end` (and its two-pass linear
+/// interpolation in `generateGradients`). `meter_bg` is a meter's
+/// near-idle grey, matching btop's `meter_bg`. `cpu_box`/`mem_box`/
+/// `disk_box`/`net_box`/`proc_box` are each panel's unhighlighted
+/// border color, matching btop's per-box theme roles (`disk_box` has
+/// no btop equivalent — brt's disk panel doesn't exist in btop).
+/// `proc_misc`/`kill_confirm_bg` are the process list's own highlight
+/// and kill-confirmation colors (`proc_misc` also matches btop's role
+/// of the same name).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Theme {
+    #[serde(deserialize_with = "deserialize_color")]
+    pub cpu_box: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub mem_box: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub disk_box: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub net_box: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub proc_box: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub proc_misc: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub kill_confirm_bg: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub meter_bg: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub gradient_low: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub gradient_mid: Color,
+    #[serde(deserialize_with = "deserialize_color")]
+    pub gradient_high: Color,
+}
 
 impl<'de> Deserialize<'de> for Styles {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -1016,6 +1070,15 @@ mod tests {
             .get(&Mode::Home)
             .unwrap()
             .contains_key(&parse_key_sequence("<q>").unwrap()));
+    }
+
+    #[test]
+    fn a_single_theme_key_in_brt_toml_overrides_just_that_color() {
+        let dir = config_dir_with_brt_toml("theme-override", "[theme]\nproc_misc = \"blue\"\n");
+        let c = Config::from_dir(&dir).unwrap();
+        assert_eq!(c.theme.proc_misc, parse_color("blue").unwrap());
+        // Every other theme color still comes from the built-in defaults.
+        assert_eq!(c.theme.cpu_box, parse_color("#556d59").unwrap());
     }
 
     #[test]
