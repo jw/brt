@@ -4,7 +4,7 @@
 use super::graph::block_bar;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, Theme};
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use ratatui::layout::Rect;
@@ -70,6 +70,7 @@ fn disk_line<'a>(
     available: u64,
     width: u16,
     suffix_width: usize,
+    theme: &Theme,
 ) -> Line<'a> {
     let pct = disk_percentage(total, available);
     let prefix = format!("{mount_point:<14.14}");
@@ -78,7 +79,7 @@ fn disk_line<'a>(
     let text_width = prefix.chars().count() + suffix.chars().count();
     let bar_width = (width as usize).saturating_sub(text_width);
     let mut spans = vec![Span::raw(prefix)];
-    spans.extend(block_bar(pct, bar_width, true));
+    spans.extend(block_bar(pct, bar_width, true, theme));
     spans.push(Span::raw(suffix));
     Line::from(spans)
 }
@@ -119,6 +120,9 @@ pub struct DiskComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// This panel's border/gradient colors; [`Theme::default()`] until
+    /// `register_config_handler` runs.
+    theme: Theme,
 }
 
 impl Component for DiskComponent {
@@ -126,6 +130,7 @@ impl Component for DiskComponent {
     /// this panel's border while it's picked up in move mode.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
+        self.theme = config.theme;
         Ok(())
     }
 
@@ -158,7 +163,11 @@ impl Component for DiskComponent {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "disks").alignment(Alignment::Left))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
+            .border_style(Style::default().fg(border_color(
+                self.is_picked,
+                self.highlight_color,
+                self.theme.disk_box,
+            )))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -180,6 +189,7 @@ impl Component for DiskComponent {
                     disk.available_space(),
                     width,
                     suffix_width,
+                    &self.theme,
                 )
             })
             .collect();
@@ -269,7 +279,14 @@ mod tests {
 
     #[test]
     fn disk_line_truncates_a_long_mount_point_to_keep_the_bar_aligned() {
-        let line = disk_line("/very/long/mount/point/path", 100, 50, 80, 0);
+        let line = disk_line(
+            "/very/long/mount/point/path",
+            100,
+            50,
+            80,
+            0,
+            &Theme::default(),
+        );
 
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
@@ -288,8 +305,15 @@ mod tests {
         // than a huge one's ("3.6TiB/4.5TiB") — without padding to a
         // common width, the bar would eat that difference and come out a
         // different length for each disk.
-        let small = disk_line("/a", 500, 250, 80, 19);
-        let large = disk_line("/b", 5_000_000_000_000, 1_000_000_000_000, 80, 19);
+        let small = disk_line("/a", 500, 250, 80, 19, &Theme::default());
+        let large = disk_line(
+            "/b",
+            5_000_000_000_000,
+            1_000_000_000_000,
+            80,
+            19,
+            &Theme::default(),
+        );
 
         assert_eq!(bar_length(&small), bar_length(&large));
     }
@@ -358,18 +382,18 @@ mod tests {
     fn register_config_handler_stores_the_move_highlight_color() {
         use crate::config::{AppConfig, Config};
         let mut component = DiskComponent::default();
-
-        component
-            .register_config_handler(Config {
-                config: AppConfig {
-                    move_highlight_color: Color::Red,
-                    ..Default::default()
-                },
+        let config = Config {
+            config: AppConfig {
+                move_highlight_color: Color::Red,
                 ..Default::default()
-            })
-            .unwrap();
+            },
+            ..Default::default()
+        };
+
+        component.register_config_handler(config.clone()).unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+        assert_eq!(component.theme, config.theme);
     }
 
     #[test]
@@ -390,5 +414,27 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    #[test]
+    fn draw_borders_in_the_theme_s_box_color_when_not_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = DiskComponent {
+            theme: Theme {
+                disk_box: Color::Rgb(0x6c, 0x5d, 0x4b),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(20, 3)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Rgb(0x6c, 0x5d, 0x4b));
     }
 }

@@ -5,7 +5,7 @@
 use super::graph::braille_graph;
 use super::{border_color, highlighted_key, numbered_title, Component, RowSize};
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, Theme};
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use procfs::process::{all_processes, Process};
@@ -262,6 +262,9 @@ pub struct ProcessesComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// This panel's border/highlight/kill-confirm colors;
+    /// [`Theme::default()`] until `register_config_handler` runs.
+    theme: Theme,
     /// Whether the filter text is currently being edited (`f`/Enter/Esc);
     /// [`Action::FilterInput`]/[`Action::FilterBackspace`] only act while this is set.
     filtering: bool,
@@ -338,8 +341,8 @@ fn filter_indicator(filtering: bool, filter_text: &str) -> Line<'static> {
 }
 
 /// Formats one process as a table row: pid, program, command, threads, user, memory, CPU sparkline, CPU%.
-pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<'a> {
-    let special_style = Style::default().fg(Color::Rgb(0x0D, 0xE7, 0x56));
+pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>, theme: &Theme) -> Row<'a> {
+    let special_style = Style::default().fg(theme.proc_misc);
 
     let humansize_options: FormatSizeOptions = FormatSizeOptions::from(BINARY)
         .space_after_value(false)
@@ -370,6 +373,7 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
             // special_style.
             Line::from(braille_graph(
                 &cpu_history.iter().copied().collect::<Vec<_>>(),
+                theme,
             ))
             .alignment(Alignment::Right),
         ),
@@ -385,12 +389,13 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
 pub fn create_rows<'a>(
     processes: &Vec<BrtProcess>,
     cpu_history: &HashMap<i32, VecDeque<f64>>,
+    theme: &Theme,
 ) -> Vec<Row<'a>> {
     let empty_history = VecDeque::new();
     let mut rows = Vec::new();
     for process in processes {
         let history = cpu_history.get(&process.pid).unwrap_or(&empty_history);
-        let row = create_row(process, history);
+        let row = create_row(process, history, theme);
         rows.push(row);
     }
     rows
@@ -440,6 +445,7 @@ impl Component for ProcessesComponent {
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
         self.initial_scan_interval_ms = config.config.update_ms;
+        self.theme = config.theme;
         Ok(())
     }
 
@@ -583,7 +589,7 @@ impl Component for ProcessesComponent {
             .style(Color::White);
 
         let selected_row_style = Style::default()
-            .bg(Color::Rgb(0xd4, 0x54, 0x54))
+            .bg(self.theme.kill_confirm_bg)
             .add_modifier(Modifier::BOLD);
 
         let header = [
@@ -606,7 +612,7 @@ impl Component for ProcessesComponent {
                 .fg(Color::White),
         );
 
-        let rows = create_rows(&self.processes, &self.cpu_history);
+        let rows = create_rows(&self.processes, &self.cpu_history, &self.theme);
         let processes = self.processes.len();
         let process = format!("{}/{}", self.state.selected().unwrap_or(0) + 1, processes);
 
@@ -623,7 +629,11 @@ impl Component for ProcessesComponent {
             )
             .title_bottom(Line::from(process.to_string()).alignment(Alignment::Right))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
+            .border_style(Style::default().fg(border_color(
+                self.is_picked,
+                self.highlight_color,
+                self.theme.proc_box,
+            )))
             .border_type(BorderType::Rounded);
 
         let widths = [
@@ -892,18 +902,18 @@ mod tests {
     fn register_config_handler_stores_the_move_highlight_color() {
         use crate::config::{AppConfig, Config};
         let mut component = ProcessesComponent::default();
-
-        component
-            .register_config_handler(Config {
-                config: AppConfig {
-                    move_highlight_color: Color::Red,
-                    ..Default::default()
-                },
+        let config = Config {
+            config: AppConfig {
+                move_highlight_color: Color::Red,
                 ..Default::default()
-            })
-            .unwrap();
+            },
+            ..Default::default()
+        };
+
+        component.register_config_handler(config.clone()).unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+        assert_eq!(component.theme, config.theme);
     }
 
     #[test]
@@ -959,6 +969,28 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    #[test]
+    fn draw_borders_in_the_theme_s_box_color_when_not_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = ProcessesComponent {
+            theme: Theme {
+                proc_box: Color::Rgb(0x80, 0x52, 0x52),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Rgb(0x80, 0x52, 0x52));
     }
 
     fn top_border_text(terminal: &Terminal<TestBackend>, width: u16) -> String {
@@ -1207,7 +1239,7 @@ mod tests {
 
         // Only 4 of the column's 10-sample capacity filled in, rendering
         // as 2 Braille characters in a 5-character-wide column.
-        let graph = braille_graph(&[10.0, 20.0, 30.0, 40.0]);
+        let graph = braille_graph(&[10.0, 20.0, 30.0, 40.0], &Theme::default());
         assert_eq!(graph.len(), 2);
         let graph_text: String = graph.iter().map(|span| span.content.as_ref()).collect();
 

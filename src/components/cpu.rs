@@ -5,7 +5,7 @@
 use super::graph::block_bar;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, Theme};
 use color_eyre::Result;
 use procfs::{CpuInfo, CpuTime, Current, CurrentSI, KernelStats, LoadAverage};
 use ratatui::layout::Rect;
@@ -70,13 +70,13 @@ fn column_count(cores: usize) -> usize {
 
 /// Formats one core's cell: `"C{idx:<2}" + bar + " {pct:>3.0}%"`, sizing
 /// the bar to fill whatever width is left after the text.
-fn core_cell(idx: usize, pct: f64, width: usize) -> Vec<Span<'static>> {
+fn core_cell(idx: usize, pct: f64, width: usize, theme: &Theme) -> Vec<Span<'static>> {
     let prefix = format!("C{idx:<2}");
     let suffix = format!(" {pct:>3.0}%");
     let text_width = prefix.chars().count() + suffix.chars().count();
     let bar_width = width.saturating_sub(text_width);
     let mut spans = vec![Span::raw(prefix)];
-    spans.extend(block_bar(pct, bar_width, true));
+    spans.extend(block_bar(pct, bar_width, true, theme));
     spans.push(Span::raw(suffix));
     spans
 }
@@ -84,7 +84,12 @@ fn core_cell(idx: usize, pct: f64, width: usize) -> Vec<Span<'static>> {
 /// Lays out every core's percentage into the per-core table's lines,
 /// `columns` wide, filled column-major (top-to-bottom within a column
 /// before moving to the next), matching btop's own per-core layout.
-fn per_core_lines<'a>(percentages: &[f64], columns: usize, width: u16) -> Vec<Line<'a>> {
+fn per_core_lines<'a>(
+    percentages: &[f64],
+    columns: usize,
+    width: u16,
+    theme: &Theme,
+) -> Vec<Line<'a>> {
     if percentages.is_empty() || columns == 0 {
         return Vec::new();
     }
@@ -96,7 +101,7 @@ fn per_core_lines<'a>(percentages: &[f64], columns: usize, width: u16) -> Vec<Li
             for col in 0..columns {
                 let idx = col * rows + row;
                 if idx < percentages.len() {
-                    spans.extend(core_cell(idx, percentages[idx], column_width));
+                    spans.extend(core_cell(idx, percentages[idx], column_width, theme));
                 }
             }
             Line::from(spans)
@@ -140,6 +145,9 @@ pub struct CpuComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// This panel's border/gradient colors; [`Theme::default()`] until
+    /// `register_config_handler` runs.
+    theme: Theme,
 }
 
 /// This panel's number, matching its title's superscript digit ("¹cpu")
@@ -260,6 +268,7 @@ impl Component for CpuComponent {
     /// this panel's border while it's picked up in move mode.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
+        self.theme = config.theme;
         Ok(())
     }
 
@@ -355,7 +364,11 @@ impl Component for CpuComponent {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "cpu").alignment(Alignment::Left))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
+            .border_style(Style::default().fg(border_color(
+                self.is_picked,
+                self.highlight_color,
+                self.theme.cpu_box,
+            )))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -379,7 +392,7 @@ impl Component for CpuComponent {
         let text_width = prefix.chars().count() + suffix.chars().count();
         let bar_width = (inner_width as usize).saturating_sub(text_width);
         let mut summary_spans = vec![Span::raw(prefix)];
-        summary_spans.extend(block_bar(self.percentage, bar_width, true));
+        summary_spans.extend(block_bar(self.percentage, bar_width, true, &self.theme));
         summary_spans.push(Span::raw(suffix));
 
         let columns = column_count(self.per_core_percentage.len().max(1));
@@ -388,6 +401,7 @@ impl Component for CpuComponent {
             &self.per_core_percentage,
             columns,
             inner_width,
+            &self.theme,
         ));
         if let Some((one, five, fifteen)) = self.load_average {
             lines.push(Line::from(format!(
@@ -518,7 +532,7 @@ mod tests {
     #[test]
     fn per_core_lines_fills_column_major() {
         let percentages = vec![10.0, 20.0, 30.0, 40.0];
-        let lines = per_core_lines(&percentages, 2, 40);
+        let lines = per_core_lines(&percentages, 2, 40, &Theme::default());
 
         assert_eq!(lines.len(), 2, "4 cores over 2 columns is 2 rows");
         let row0: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
@@ -596,18 +610,18 @@ mod tests {
     fn register_config_handler_stores_the_move_highlight_color() {
         use crate::config::{AppConfig, Config};
         let mut component = CpuComponent::default();
-
-        component
-            .register_config_handler(Config {
-                config: AppConfig {
-                    move_highlight_color: Color::Red,
-                    ..Default::default()
-                },
+        let config = Config {
+            config: AppConfig {
+                move_highlight_color: Color::Red,
                 ..Default::default()
-            })
-            .unwrap();
+            },
+            ..Default::default()
+        };
+
+        component.register_config_handler(config.clone()).unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+        assert_eq!(component.theme, config.theme);
     }
 
     #[test]
@@ -628,5 +642,27 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    #[test]
+    fn draw_borders_in_the_theme_s_box_color_when_not_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = CpuComponent {
+            theme: Theme {
+                cpu_box: Color::Rgb(0x55, 0x6d, 0x59),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Rgb(0x55, 0x6d, 0x59));
     }
 }

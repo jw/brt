@@ -180,9 +180,6 @@ pub struct Config {
     pub keybindings: KeyBindings,
     #[serde(default)]
     pub styles: Styles,
-    // Read by each component's `register_config_handler`, landing in the
-    // following changesets of #15 — not yet wired up as of this one.
-    #[allow(dead_code)]
     #[serde(default)]
     pub theme: Theme,
 }

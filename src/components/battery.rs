@@ -4,6 +4,7 @@
 use super::graph::block_bar;
 use super::Component;
 use crate::action::Action;
+use crate::config::{Config, Theme};
 use battery::units::power::watt;
 use battery::units::ratio::percent;
 use battery::units::time::second;
@@ -81,6 +82,9 @@ pub struct BatteryComponent<'a> {
     /// Counts calls to `update`; only read by tests, to check refreshing happens on `Update`, not `Render`.
     refresh_attempts: u32,
     source: Box<dyn BatterySource>,
+    /// The bar meter's gradient/empty colors; [`Theme::default()`] until
+    /// `register_config_handler` runs.
+    theme: Theme,
 }
 
 impl Default for BatteryComponent<'_> {
@@ -89,6 +93,7 @@ impl Default for BatteryComponent<'_> {
             line: Line::default(),
             refresh_attempts: 0,
             source: Box::new(RealBatterySource::default()),
+            theme: Theme::default(),
         }
     }
 }
@@ -113,7 +118,7 @@ fn get_state_symbol(s: State) -> String {
 /// Formats a [`BatteryReading`] as: state symbol + percentage, a 10-block
 /// bar, optional `HH:MM` time-to-empty/time-to-full, then the power draw
 /// in watts.
-fn line<'a>(reading: BatteryReading) -> Line<'a> {
+fn line<'a>(reading: BatteryReading, theme: &Theme) -> Line<'a> {
     let bat = Span::raw(format!(
         "BAT{} {}% ",
         get_state_symbol(reading.state),
@@ -121,7 +126,7 @@ fn line<'a>(reading: BatteryReading) -> Line<'a> {
     ));
     let mut parts = vec![bat];
 
-    let mut bar = block_bar(reading.percentage as f64, 10, false);
+    let mut bar = block_bar(reading.percentage as f64, 10, false, theme);
     parts.append(&mut bar);
 
     if let Some(seconds_to_empty) = reading.seconds_to_empty {
@@ -147,6 +152,11 @@ fn seconds_to_hours_minutes(seconds: i64) -> (i64, i64) {
 }
 
 impl Component for BatteryComponent<'_> {
+    /// Reads the theme's gradient/empty colors for this panel's bar meter.
+    fn register_config_handler(&mut self, config: Config) -> Result<()> {
+        self.theme = config.theme;
+        Ok(())
+    }
     /// On [`Action::Update`], re-reads the first OS-reported battery and
     /// rebuilds `self.line`; logs and clears the line if no battery is
     /// readable. Other actions, including `Render`, are no-ops since the
@@ -156,7 +166,7 @@ impl Component for BatteryComponent<'_> {
             Action::Update(_) => {
                 self.refresh_attempts += 1;
                 match self.source.first_battery() {
-                    Ok(Some(reading)) => self.line = line(reading),
+                    Ok(Some(reading)) => self.line = line(reading, &self.theme),
                     Ok(None) => {
                         debug!("Unable to find any batteries");
                         self.line = Line::default();
@@ -248,7 +258,7 @@ mod tests {
 
     #[test]
     fn line_starts_with_the_state_symbol_and_percentage() {
-        let rendered = line(reading(State::Discharging));
+        let rendered = line(reading(State::Discharging), &Theme::default());
 
         let text: String = rendered.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
@@ -259,7 +269,7 @@ mod tests {
 
     #[test]
     fn line_includes_the_watts_at_the_end() {
-        let rendered = line(reading(State::Charging));
+        let rendered = line(reading(State::Charging), &Theme::default());
 
         let text: String = rendered.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
@@ -270,10 +280,13 @@ mod tests {
 
     #[test]
     fn line_includes_time_to_empty_when_present() {
-        let rendered = line(BatteryReading {
-            seconds_to_empty: Some(3 * 3600 + 5 * 60),
-            ..reading(State::Discharging)
-        });
+        let rendered = line(
+            BatteryReading {
+                seconds_to_empty: Some(3 * 3600 + 5 * 60),
+                ..reading(State::Discharging)
+            },
+            &Theme::default(),
+        );
 
         let text: String = rendered.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
@@ -284,10 +297,13 @@ mod tests {
 
     #[test]
     fn line_includes_time_to_full_when_present() {
-        let rendered = line(BatteryReading {
-            seconds_to_full: Some(2 * 3600 + 10 * 60),
-            ..reading(State::Charging)
-        });
+        let rendered = line(
+            BatteryReading {
+                seconds_to_full: Some(2 * 3600 + 10 * 60),
+                ..reading(State::Charging)
+            },
+            &Theme::default(),
+        );
 
         let text: String = rendered.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
@@ -298,7 +314,7 @@ mod tests {
 
     #[test]
     fn line_omits_time_fields_when_absent() {
-        let rendered = line(reading(State::Full));
+        let rendered = line(reading(State::Full), &Theme::default());
 
         let text: String = rendered.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(

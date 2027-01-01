@@ -4,7 +4,7 @@
 use super::graph::block_bar;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, Theme};
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use procfs::{Current, Meminfo};
@@ -75,6 +75,7 @@ fn stat_line<'a>(
     total: u64,
     width: u16,
     reverse_gradient: bool,
+    theme: &Theme,
 ) -> Line<'a> {
     let pct = percentage(value, total);
     let prefix = format!("{label:<11}");
@@ -82,7 +83,7 @@ fn stat_line<'a>(
     let text_width = prefix.chars().count() + suffix.chars().count();
     let bar_width = (width as usize).saturating_sub(text_width);
     let mut spans = vec![Span::raw(prefix)];
-    spans.extend(block_bar(pct, bar_width, reverse_gradient));
+    spans.extend(block_bar(pct, bar_width, reverse_gradient, theme));
     spans.push(Span::raw(suffix));
     Line::from(spans)
 }
@@ -95,6 +96,9 @@ pub struct MemComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// This panel's border/gradient colors; [`Theme::default()`] until
+    /// `register_config_handler` runs.
+    theme: Theme,
 }
 
 impl Component for MemComponent {
@@ -102,6 +106,7 @@ impl Component for MemComponent {
     /// this panel's border while it's picked up in move mode.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
+        self.theme = config.theme;
         Ok(())
     }
 
@@ -136,7 +141,11 @@ impl Component for MemComponent {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "mem").alignment(Alignment::Left))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
+            .border_style(Style::default().fg(border_color(
+                self.is_picked,
+                self.highlight_color,
+                self.theme.mem_box,
+            )))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -154,10 +163,24 @@ impl Component for MemComponent {
 
         let lines = vec![
             total_line,
-            stat_line("Used:", self.stats.used, total, width, true),
-            stat_line("Available:", self.stats.available, total, width, true),
-            stat_line("Cached:", self.stats.cached, total, width, true),
-            stat_line("Free:", self.stats.free, total, width, true),
+            stat_line("Used:", self.stats.used, total, width, true, &self.theme),
+            stat_line(
+                "Available:",
+                self.stats.available,
+                total,
+                width,
+                true,
+                &self.theme,
+            ),
+            stat_line(
+                "Cached:",
+                self.stats.cached,
+                total,
+                width,
+                true,
+                &self.theme,
+            ),
+            stat_line("Free:", self.stats.free, total, width, true, &self.theme),
         ];
 
         frame.render_widget(Paragraph::new(lines).block(block), area);
@@ -265,18 +288,18 @@ mod tests {
     #[test]
     fn register_config_handler_stores_the_move_highlight_color() {
         let mut component = MemComponent::default();
-
-        component
-            .register_config_handler(Config {
-                config: AppConfig {
-                    move_highlight_color: Color::Red,
-                    ..Default::default()
-                },
+        let config = Config {
+            config: AppConfig {
+                move_highlight_color: Color::Red,
                 ..Default::default()
-            })
-            .unwrap();
+            },
+            ..Default::default()
+        };
+
+        component.register_config_handler(config.clone()).unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+        assert_eq!(component.theme, config.theme);
     }
 
     #[test]
@@ -297,5 +320,27 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    #[test]
+    fn draw_borders_in_the_theme_s_box_color_when_not_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = MemComponent {
+            theme: Theme {
+                mem_box: Color::Rgb(0x6c, 0x6c, 0x4b),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(20, 7)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Rgb(0x6c, 0x6c, 0x4b));
     }
 }

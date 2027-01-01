@@ -41,12 +41,13 @@ pub const STAT_PANEL_FLEX_WEIGHT: u16 = 1;
 /// A bordered component's border color: its configured move-mode
 /// highlight (falling back to yellow if unconfigured, e.g. a component
 /// never registered with `Config`) when it's the row currently picked up
-/// in move mode, white otherwise.
-pub fn border_color(is_picked: bool, highlight_color: Option<Color>) -> Color {
+/// in move mode, `base_color` (the panel's own themed, unhighlighted
+/// border color, e.g. `Theme::cpu_box`) otherwise.
+pub fn border_color(is_picked: bool, highlight_color: Option<Color>, base_color: Color) -> Color {
     if is_picked {
         highlight_color.unwrap_or(Color::Yellow)
     } else {
-        Color::White
+        base_color
     }
 }
 
@@ -237,18 +238,24 @@ mod tests {
     }
 
     #[test]
-    fn border_color_is_white_when_not_picked() {
-        assert_eq!(border_color(false, Some(Color::Red)), Color::White);
+    fn border_color_is_the_base_color_when_not_picked() {
+        assert_eq!(
+            border_color(false, Some(Color::Red), Color::Green),
+            Color::Green
+        );
     }
 
     #[test]
     fn border_color_is_the_configured_highlight_when_picked() {
-        assert_eq!(border_color(true, Some(Color::Red)), Color::Red);
+        assert_eq!(
+            border_color(true, Some(Color::Red), Color::Green),
+            Color::Red
+        );
     }
 
     #[test]
     fn border_color_falls_back_to_yellow_when_picked_but_unconfigured() {
-        assert_eq!(border_color(true, None), Color::Yellow);
+        assert_eq!(border_color(true, None, Color::Green), Color::Yellow);
     }
 
     /// Implements only `draw` (the trait's one method with no default),

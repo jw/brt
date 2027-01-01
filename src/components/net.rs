@@ -6,7 +6,7 @@
 use super::graph::braille_graph;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, Theme};
 use color_eyre::Result;
 use humansize::{format_size, FormatSizeOptions, BINARY};
 use ratatui::layout::Rect;
@@ -100,12 +100,12 @@ fn speed_line<'a>(label: &str, current: f64, top: f64, total: u64, width: u16) -
 }
 
 /// Formats one direction's history as a braille graph, scaled against `top`.
-fn graph_line<'a>(history: &VecDeque<f64>, top: f64, width: u16) -> Line<'a> {
+fn graph_line<'a>(history: &VecDeque<f64>, top: f64, width: u16, theme: &Theme) -> Line<'a> {
     let percentages: Vec<f64> = recent_samples(history, width as usize)
         .into_iter()
         .map(|sample| percentage_of_top(sample, top))
         .collect();
-    Line::from(braille_graph(&percentages))
+    Line::from(braille_graph(&percentages, theme))
 }
 
 /// Renders the "net" panel: current/top/total + a history graph, for
@@ -125,6 +125,9 @@ pub struct NetComponent {
     is_picked: bool,
     /// Border color to use while picked; `None` until `register_config_handler` runs.
     highlight_color: Option<Color>,
+    /// This panel's border/gradient colors; [`Theme::default()`] until
+    /// `register_config_handler` runs.
+    theme: Theme,
 }
 
 impl Component for NetComponent {
@@ -132,6 +135,7 @@ impl Component for NetComponent {
     /// this panel's border while it's picked up in move mode.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.highlight_color = Some(config.config.move_highlight_color);
+        self.theme = config.theme;
         Ok(())
     }
 
@@ -191,7 +195,11 @@ impl Component for NetComponent {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "net").alignment(Alignment::Left))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color(self.is_picked, self.highlight_color)))
+            .border_style(Style::default().fg(border_color(
+                self.is_picked,
+                self.highlight_color,
+                self.theme.net_box,
+            )))
             .border_type(BorderType::Rounded);
 
         // -2 for the left/right border columns the block's inner area excludes.
@@ -205,9 +213,9 @@ impl Component for NetComponent {
                 self.total_down,
                 width,
             ),
-            graph_line(&self.down_history, self.top_down, width),
+            graph_line(&self.down_history, self.top_down, width, &self.theme),
             speed_line("Upload", self.current_up, self.top_up, self.total_up, width),
-            graph_line(&self.up_history, self.top_up, width),
+            graph_line(&self.up_history, self.top_up, width, &self.theme),
         ];
 
         frame.render_widget(Paragraph::new(lines).block(block), area);
@@ -352,18 +360,18 @@ mod tests {
     fn register_config_handler_stores_the_move_highlight_color() {
         use crate::config::{AppConfig, Config};
         let mut component = NetComponent::default();
-
-        component
-            .register_config_handler(Config {
-                config: AppConfig {
-                    move_highlight_color: Color::Red,
-                    ..Default::default()
-                },
+        let config = Config {
+            config: AppConfig {
+                move_highlight_color: Color::Red,
                 ..Default::default()
-            })
-            .unwrap();
+            },
+            ..Default::default()
+        };
+
+        component.register_config_handler(config.clone()).unwrap();
 
         assert_eq!(component.highlight_color, Some(Color::Red));
+        assert_eq!(component.theme, config.theme);
     }
 
     #[test]
@@ -384,6 +392,28 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Red);
+    }
+
+    #[test]
+    fn draw_borders_in_the_theme_s_box_color_when_not_picked() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = NetComponent {
+            theme: Theme {
+                net_box: Color::Rgb(0x5c, 0x58, 0x8d),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
+        assert_eq!(corner.fg, Color::Rgb(0x5c, 0x58, 0x8d));
     }
 
     #[test]
