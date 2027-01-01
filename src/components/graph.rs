@@ -89,9 +89,22 @@ pub fn block_bar(
 //   row2: left=0x04  right=0x20
 //   row3: left=0x40  right=0x80
 // Indexed by a 0..=4 bar height, filling dots bottom-up (row3 first) so a
-// column reads as a little bar chart rather than a single dot.
+// column reads as a little bar chart rather than a single dot. Used for
+// [`braille_graph`] (always bottom-up) and for [`braille_graph_rows`]'s
+// `invert: false` rows, whose baseline is the bottom row, growing up: a
+// partial (transition) row must fill from its own bottom, to connect
+// with the already-full row below it.
 const LEFT_DOTS: [u8; 5] = [0x00, 0x40, 0x44, 0x46, 0x47];
 const RIGHT_DOTS: [u8; 5] = [0x00, 0x80, 0xA0, 0xB0, 0xB8];
+
+// The mirror image of [`LEFT_DOTS`]/[`RIGHT_DOTS`]: fills dots top-down
+// (row0 first). Used for [`braille_graph_rows`]'s `invert: true` rows,
+// whose baseline is the *top* row, growing down: a partial row must fill
+// from its own top, to connect with the already-full row *above* it —
+// using the bottom-up tables there would instead produce a row that
+// looks disconnected from its neighbor.
+const LEFT_DOTS_TOP_DOWN: [u8; 5] = [0x00, 0x01, 0x03, 0x07, 0x47];
+const RIGHT_DOTS_TOP_DOWN: [u8; 5] = [0x00, 0x08, 0x18, 0x38, 0xB8];
 
 fn dot_height(pct: f64) -> usize {
     ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round().max(1.0) as usize
@@ -204,6 +217,7 @@ pub fn braille_graph_rows(
                 history,
                 &levels,
                 row_from_baseline,
+                invert,
                 theme,
             ))
         })
@@ -214,15 +228,25 @@ pub fn braille_graph_rows(
 /// structure to [`braille_graph`], but each dot height comes from
 /// [`dot_height_at_level`] (row-local) instead of [`dot_height`] (whole
 /// sample), while each character's color still uses the sample(s)' real
-/// percentage, unaffected by which row is being drawn.
+/// percentage, unaffected by which row is being drawn. `invert` picks
+/// between the bottom-up ([`LEFT_DOTS`]/[`RIGHT_DOTS`]) and top-down
+/// ([`LEFT_DOTS_TOP_DOWN`]/[`RIGHT_DOTS_TOP_DOWN`]) tables, so a partial
+/// (transition) row fills from whichever of its own edges is nearest the
+/// baseline, connecting cleanly with the already-full row next to it.
 fn braille_row_spans(
     history: &[f64],
     levels: &[usize],
     row_from_baseline: u16,
+    invert: bool,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
+    let (left_dots, right_dots) = if invert {
+        (&LEFT_DOTS_TOP_DOWN, &RIGHT_DOTS_TOP_DOWN)
+    } else {
+        (&LEFT_DOTS, &RIGHT_DOTS)
+    };
     let (lone, rest_history, rest_levels) = if history.len() % 2 == 1 {
-        let right = RIGHT_DOTS[dot_height_at_level(levels[0], row_from_baseline)];
+        let right = right_dots[dot_height_at_level(levels[0], row_from_baseline)];
         let ch = char::from_u32(0x2800 | right as u32).unwrap();
         (
             Some(colored_dot(ch, history[0], theme)),
@@ -235,8 +259,8 @@ fn braille_row_spans(
     lone.into_iter()
         .chain(rest_history.chunks(2).zip(rest_levels.chunks(2)).map(
             |(history_pair, levels_pair)| {
-                let left = LEFT_DOTS[dot_height_at_level(levels_pair[0], row_from_baseline)];
-                let right = RIGHT_DOTS[dot_height_at_level(levels_pair[1], row_from_baseline)];
+                let left = left_dots[dot_height_at_level(levels_pair[0], row_from_baseline)];
+                let right = right_dots[dot_height_at_level(levels_pair[1], row_from_baseline)];
                 let ch = char::from_u32(0x2800 | left as u32 | right as u32).unwrap();
                 colored_dot(ch, (history_pair[0] + history_pair[1]) / 2.0, theme)
             },
@@ -353,6 +377,31 @@ mod tests {
         assert_eq!(
             line_text(&rows[1]),
             char::from_u32(0x2800).unwrap().to_string()
+        );
+    }
+
+    #[test]
+    fn braille_graph_rows_inverted_fills_a_partial_row_top_down_not_bottom_up() {
+        // invert: true means the baseline is the *top* row, growing
+        // downward. A transition row (partial dot height, neither fully
+        // empty nor fully filled) must therefore fill from its own *top*
+        // sub-position downward, to connect with the already-full row
+        // above it — not from the bottom, which would instead connect
+        // with (non-existent) fill below it.
+        //
+        // 37.5% of 4 rows * 4 levels = 6 levels: row_from_baseline 0 is
+        // fully filled (4 levels used), row_from_baseline 1 gets the
+        // remaining 2 — the partial/transition row this test targets.
+        let theme = test_theme();
+
+        let rows = braille_graph_rows(&[37.5, 0.0], 4, true, &theme);
+
+        // 0x2803 = dots 1+2 (top 2 of the left/older-sample column) filled
+        // top-down; the buggy bottom-up fill would instead produce 0x2844
+        // (dots 3+7, the bottom 2).
+        assert_eq!(
+            line_text(&rows[1]),
+            char::from_u32(0x2803).unwrap().to_string()
         );
     }
 

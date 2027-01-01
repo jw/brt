@@ -639,18 +639,29 @@ mod tests {
         let buffer = terminal.backend().buffer();
         let rightmost_x = 8; // body_area: x 1..=8 inside the panel's border.
         let blank = char::from_u32(0x2800).unwrap().to_string();
-        let partial = char::from_u32(0x28A0).unwrap().to_string();
+        // Download (invert: false) fills a partial/transition row
+        // bottom-up, connecting with the fully-filled row below it.
+        let partial_bottom_up = char::from_u32(0x28A0).unwrap().to_string();
+        // Upload (invert: true) fills a partial/transition row top-down
+        // instead, connecting with the fully-filled row above it.
+        let partial_top_down = char::from_u32(0x2818).unwrap().to_string();
 
         // Download's region is rows y=1..=4 (top half): baseline at the
         // *bottom* (y=4, touching the shared centerline), growing upward.
         for y in 1..=3 {
             assert_eq!(buffer.cell((rightmost_x, y)).unwrap().symbol(), blank);
         }
-        assert_eq!(buffer.cell((rightmost_x, 4)).unwrap().symbol(), partial);
+        assert_eq!(
+            buffer.cell((rightmost_x, 4)).unwrap().symbol(),
+            partial_bottom_up
+        );
 
         // Upload's region is rows y=5..=8 (bottom half): baseline at the
         // *top* (y=5, touching the shared centerline), growing downward.
-        assert_eq!(buffer.cell((rightmost_x, 5)).unwrap().symbol(), partial);
+        assert_eq!(
+            buffer.cell((rightmost_x, 5)).unwrap().symbol(),
+            partial_top_down
+        );
         for y in 6..=8 {
             assert_eq!(buffer.cell((rightmost_x, y)).unwrap().symbol(), blank);
         }
