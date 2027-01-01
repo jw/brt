@@ -83,8 +83,10 @@ pub struct BatteryComponent<'a> {
     refresh_attempts: u32,
     source: Box<dyn BatterySource>,
     /// The bar meter's gradient/empty colors; [`Theme::default()`] until
-    /// `register_config_handler` runs.
-    theme: Theme,
+    /// `register_config_handler` runs. `pub` so `menu.rs`'s test can
+    /// check `register_config_handler` forwards to this nested component,
+    /// the same way `line` above is `pub` for `right_title`/its own test.
+    pub theme: Theme,
 }
 
 impl Default for BatteryComponent<'_> {

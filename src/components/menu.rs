@@ -52,12 +52,15 @@ impl Component for MenuBar<'_> {
     /// `RowArrangement::from_component_order`, but never broadcasts it as
     /// `Action::ToggleComponent`s) — otherwise "Move" stays enabled in the
     /// very first frame even when every row starts hidden, until some
-    /// later toggle happens to catch this up.
+    /// later toggle happens to catch this up. Also forwards to the nested
+    /// battery component, since `App` only calls `register_config_handler`
+    /// on its own top-level components, never on `battery` directly.
     fn register_config_handler(&mut self, config: Config) -> Result<()> {
         self.hidden_components = resolve_hidden(
             &config.config.component_order,
             &config.config.hidden_components,
         );
+        self.battery.register_config_handler(config)?;
         Ok(())
     }
 
@@ -189,6 +192,28 @@ mod tests {
     use super::*;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
+
+    #[test]
+    fn register_config_handler_forwards_to_the_nested_battery_component() {
+        use crate::config::Theme;
+
+        let mut menu = MenuBar::default();
+        let config = Config {
+            theme: Theme {
+                gradient_low: Color::Rgb(0x77, 0xca, 0x9b),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        menu.register_config_handler(config.clone()).unwrap();
+
+        assert_eq!(
+            menu.battery.theme, config.theme,
+            "MenuBar::register_config_handler should forward to the nested \
+             battery component, so its bar meter picks up the theme"
+        );
+    }
 
     #[test]
     fn update_forwards_to_the_nested_battery_component() {
