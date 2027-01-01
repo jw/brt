@@ -365,13 +365,14 @@ pub fn create_row<'a>(process: &BrtProcess, cpu_history: &VecDeque<f64>) -> Row<
             // Right-aligned so the newest sample (always the graph's last
             // character) stays flush against the column's right edge even
             // before history fills up, instead of a short string sitting
-            // flush left with blank trailing space.
+            // flush left with blank trailing space. Colored per-character
+            // by braille_graph itself (grey/green/red by load), not by
+            // special_style.
             Line::from(braille_graph(
                 &cpu_history.iter().copied().collect::<Vec<_>>(),
             ))
             .alignment(Alignment::Right),
-        )
-        .style(special_style),
+        ),
         Cell::new(
             Line::from(format!("{:.1}", process.cpu))
                 .style(special_style)
@@ -1207,7 +1208,8 @@ mod tests {
         // Only 4 of the column's 10-sample capacity filled in, rendering
         // as 2 Braille characters in a 5-character-wide column.
         let graph = braille_graph(&[10.0, 20.0, 30.0, 40.0]);
-        assert_eq!(graph.chars().count(), 2);
+        assert_eq!(graph.len(), 2);
+        let graph_text: String = graph.iter().map(|span| span.content.as_ref()).collect();
 
         let mut terminal = Terminal::new(TestBackend::new(5, 1)).unwrap();
         terminal
@@ -1223,7 +1225,7 @@ mod tests {
             .collect();
         assert_eq!(
             rendered,
-            format!("   {graph}"),
+            format!("   {graph_text}"),
             "the short graph should sit flush against the right edge, not the left"
         );
     }

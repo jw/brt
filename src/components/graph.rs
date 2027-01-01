@@ -59,18 +59,38 @@ fn dot_height(pct: f64) -> usize {
     }
 }
 
+/// A character's color: grey at-or-below 1%, the same red-green gradient
+/// as [`block_bar`] from just above 1% up to 100%-and-beyond (low is
+/// green, high is alarming red, matching `block_bar`'s `reverse_gradient`
+/// used for CPU/disk).
+fn gradient_color(pct: f64) -> Color {
+    if pct <= 1.0 {
+        return Color::from_str(BAR_EMPTY_COLOR).unwrap();
+    }
+    let fraction = ((pct - 1.0) / 99.0).clamp(0.0, 1.0);
+    let idx = (BAR_COLORS.len() - 1) - (fraction * (BAR_COLORS.len() - 1) as f64).round() as usize;
+    Color::from_str(BAR_COLORS[idx]).unwrap()
+}
+
+fn colored_dot(ch: char, pct: f64) -> Span<'static> {
+    Span::styled(ch.to_string(), Style::default().fg(gradient_color(pct)))
+}
+
 /// Renders a %-over-time history as Braille bar-graph characters, two
 /// samples (older, newer) packed per character for double the horizontal
 /// density of a one-sample-per-character scheme. Pairing is anchored to
 /// the newest sample: with an odd sample count, it's the oldest one that
 /// goes without a partner, shown alone with just its right dot (the
 /// newest sample is always part of a full pair, flush against the right
-/// edge), rather than the newest sample going unpaired.
-pub fn braille_graph(history: &[f64]) -> String {
+/// edge), rather than the newest sample going unpaired. Each character is
+/// colored by [`gradient_color`], using the average of its 1-2 samples
+/// since a single glyph can't show two colors at once.
+pub fn braille_graph(history: &[f64]) -> Vec<Span<'static>> {
     let (lone, rest) = if history.len() % 2 == 1 {
         let (oldest, rest) = history.split_first().unwrap();
         let right = RIGHT_DOTS[dot_height(*oldest)];
-        (Some(char::from_u32(0x2800 | right as u32).unwrap()), rest)
+        let ch = char::from_u32(0x2800 | right as u32).unwrap();
+        (Some(colored_dot(ch, *oldest)), rest)
     } else {
         (None, history)
     };
@@ -78,7 +98,8 @@ pub fn braille_graph(history: &[f64]) -> String {
         .chain(rest.chunks(2).map(|pair| {
             let left = LEFT_DOTS[dot_height(pair[0])];
             let right = RIGHT_DOTS[dot_height(pair[1])];
-            char::from_u32(0x2800 | left as u32 | right as u32).unwrap()
+            let ch = char::from_u32(0x2800 | left as u32 | right as u32).unwrap();
+            colored_dot(ch, (pair[0] + pair[1]) / 2.0)
         }))
         .collect()
 }
@@ -118,32 +139,48 @@ mod tests {
         );
     }
 
+    fn graph_text(graph: &[Span]) -> String {
+        graph.iter().map(|span| span.content.as_ref()).collect()
+    }
+
     #[test]
     fn braille_graph_renders_a_full_pair_at_the_extremes() {
         let graph = braille_graph(&[0.0, 100.0]);
 
-        assert_eq!(graph, char::from_u32(0x28B8).unwrap().to_string());
+        assert_eq!(
+            graph_text(&graph),
+            char::from_u32(0x28B8).unwrap().to_string()
+        );
     }
 
     #[test]
     fn braille_graph_renders_mid_range_levels() {
         let graph = braille_graph(&[25.0, 75.0]);
 
-        assert_eq!(graph, char::from_u32(0x28F0).unwrap().to_string());
+        assert_eq!(
+            graph_text(&graph),
+            char::from_u32(0x28F0).unwrap().to_string()
+        );
     }
 
     #[test]
     fn braille_graph_shows_a_dot_for_a_very_low_but_nonzero_percentage() {
         let graph = braille_graph(&[0.5]);
 
-        assert_eq!(graph, char::from_u32(0x2880).unwrap().to_string());
+        assert_eq!(
+            graph_text(&graph),
+            char::from_u32(0x2880).unwrap().to_string()
+        );
     }
 
     #[test]
     fn braille_graph_renders_a_leading_unpaired_sample_with_only_its_right_dot() {
         let graph = braille_graph(&[50.0]);
 
-        assert_eq!(graph, char::from_u32(0x28A0).unwrap().to_string());
+        assert_eq!(
+            graph_text(&graph),
+            char::from_u32(0x28A0).unwrap().to_string()
+        );
     }
 
     #[test]
@@ -156,7 +193,7 @@ mod tests {
 
         let lone = char::from_u32(0x2880).unwrap();
         let pair = char::from_u32(0x28F4).unwrap();
-        assert_eq!(graph, format!("{lone}{pair}"));
+        assert_eq!(graph_text(&graph), format!("{lone}{pair}"));
     }
 
     #[test]
@@ -168,6 +205,45 @@ mod tests {
         let lone = char::from_u32(0x2880).unwrap();
         let pair_1 = char::from_u32(0x28F4).unwrap();
         let pair_2 = char::from_u32(0x28F7).unwrap();
-        assert_eq!(graph, format!("{lone}{pair_1}{pair_2}"));
+        assert_eq!(graph_text(&graph), format!("{lone}{pair_1}{pair_2}"));
+    }
+
+    #[test]
+    fn braille_graph_colors_load_at_or_below_1_percent_grey() {
+        let graph = braille_graph(&[1.0]);
+
+        assert_eq!(
+            graph[0].style.fg,
+            Some(Color::from_str(BAR_EMPTY_COLOR).unwrap())
+        );
+    }
+
+    #[test]
+    fn braille_graph_colors_just_above_1_percent_green() {
+        let graph = braille_graph(&[1.1]);
+
+        assert_eq!(
+            graph[0].style.fg,
+            Some(Color::from_str(BAR_COLORS[BAR_COLORS.len() - 1]).unwrap())
+        );
+    }
+
+    #[test]
+    fn braille_graph_colors_100_percent_red() {
+        let graph = braille_graph(&[100.0]);
+
+        assert_eq!(
+            graph[0].style.fg,
+            Some(Color::from_str(BAR_COLORS[0]).unwrap())
+        );
+    }
+
+    #[test]
+    fn braille_graph_colors_a_pair_by_its_average_percentage() {
+        // (0.0 + 100.0) / 2 = 50%, not 0% or 100%.
+        let graph = braille_graph(&[0.0, 100.0]);
+
+        assert_eq!(graph.len(), 1);
+        assert_eq!(graph[0].style.fg, Some(gradient_color(50.0)));
     }
 }
