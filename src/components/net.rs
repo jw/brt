@@ -3,7 +3,7 @@
 //! a small history graph per direction. Refreshed from `sysinfo::Networks`
 //! on each [`Action::Update`].
 
-use super::graph::braille_graph;
+use super::graph::braille_graph_rows;
 use super::{border_color, numbered_title, Component, RowSize, STAT_PANEL_FLEX_WEIGHT};
 use crate::action::Action;
 use crate::config::{Config, Theme};
@@ -23,12 +23,24 @@ const NUMBER: u8 = 4;
 
 /// How many rate samples to keep per direction, for the history graph.
 /// 600 supports a graph up to 300 characters wide (2 samples/char via
-/// [`braille_graph`]), comfortably past realistic terminal widths — same
+/// [`braille_graph_rows`]), comfortably past realistic terminal widths — same
 /// capped-`VecDeque` pattern as `processes.rs`'s `CPU_HISTORY_LEN`.
 const NET_HISTORY_LEN: usize = 600;
 
-// Title + 2 (label, graph) per direction + borders.
-const NET_PANEL_HEIGHT: u16 = 6;
+/// Inner width of the floating download/upload stats box (excluding its
+/// own left/right border columns).
+const NET_BOX_INNER_WIDTH: u16 = 28;
+/// Outer width of the floating stats box, border columns included.
+const NET_BOX_WIDTH: u16 = NET_BOX_INNER_WIDTH + 2;
+/// Outer height of the floating stats box: 3 stat rows per direction
+/// plus a blank separator row, plus its own top/bottom border (which
+/// itself carries the `download`/`upload` titles — see `NetComponent::draw`).
+const NET_BOX_HEIGHT: u16 = 7 + 2;
+
+// The stats box must fit inside the panel alongside its own title/border
+// row, so the panel's min height is driven by the box, not by the (much
+// shorter) 2-line graph body behind it.
+const NET_PANEL_HEIGHT: u16 = NET_BOX_HEIGHT + 2;
 
 fn humansize_options() -> FormatSizeOptions {
     FormatSizeOptions::from(BINARY)
@@ -79,7 +91,7 @@ fn push_capped(history: &mut VecDeque<f64>, value: f64) {
 }
 
 /// The most recent samples that fit `max_chars` columns of
-/// [`braille_graph`] (2 samples/char), oldest-first.
+/// [`braille_graph_rows`] (2 samples/char), oldest-first.
 fn recent_samples(history: &VecDeque<f64>, max_chars: usize) -> Vec<f64> {
     let take = max_chars.saturating_mul(2);
     history.iter().rev().take(take).rev().copied().collect()
@@ -97,31 +109,86 @@ fn percentage_of_top(sample: f64, top: f64) -> f64 {
     }
 }
 
-/// Formats one direction's label line: `"{label:<10}{current}/s"`, then
-/// right-aligned `"Top: {top}/s  Total: {total}"`, padded to fill `width`.
-fn speed_line<'a>(label: &str, current: f64, top: f64, total: u64, width: u16) -> Line<'a> {
-    let prefix = format!(
-        "{label:<10}{}/s",
-        format_size(current.round() as u64, humansize_options())
-    );
-    let suffix = format!(
-        "Top: {}/s  Total: {}",
-        format_size(top.round() as u64, humansize_options()),
-        format_size(total, humansize_options())
-    );
+/// `prefix` left-aligned and `suffix` right-aligned, space-padded to fill
+/// `width` (at least one space between them even if that overflows
+/// `width`) — the net box's `Top:`/`Total:` rows each need this.
+fn padded_row<'a>(prefix: &str, suffix: &str, width: u16) -> Line<'a> {
     let pad = (width as usize)
         .saturating_sub(prefix.chars().count() + suffix.chars().count())
         .max(1);
     Line::from(format!("{prefix}{}{suffix}", " ".repeat(pad)))
 }
 
-/// Formats one direction's history as a braille graph, scaled against `top`.
-fn graph_line<'a>(history: &VecDeque<f64>, top: f64, width: u16, theme: &Theme) -> Line<'a> {
+/// One direction's 3 stat rows inside the net box: current speed (byte/s
+/// and, parenthesized, bit/s), `Top:` (bit/s only), `Total:` (byte/s
+/// only) — `arrow` is `"▼"` for download or `"▲"` for upload.
+fn direction_rows<'a>(arrow: &str, current: f64, top: f64, total: u64) -> Vec<Line<'a>> {
+    vec![
+        Line::from(format!(
+            "{arrow} {}/s ({})",
+            format_size(current.round() as u64, humansize_options()),
+            format_bits_per_sec(current)
+        )),
+        padded_row(
+            &format!("{arrow} Top:"),
+            &format!("({})", format_bits_per_sec(top)),
+            NET_BOX_INNER_WIDTH,
+        ),
+        padded_row(
+            &format!("{arrow} Total:"),
+            &format_size(total, humansize_options()),
+            NET_BOX_INNER_WIDTH,
+        ),
+    ]
+}
+
+/// The net box's 7 content lines: download's 3 stat rows, a blank
+/// separator, then upload's 3 stat rows — the `download`/`upload` labels
+/// themselves live on the box's own top/bottom border (see
+/// `NetComponent::draw`), matching real btop's net panel layout.
+fn net_box_lines<'a>(
+    current_down: f64,
+    top_down: f64,
+    total_down: u64,
+    current_up: f64,
+    top_up: f64,
+    total_up: u64,
+) -> Vec<Line<'a>> {
+    let mut lines = direction_rows("▼", current_down, top_down, total_down);
+    lines.push(Line::from(""));
+    lines.extend(direction_rows("▲", current_up, top_up, total_up));
+    lines
+}
+
+/// How far down from the panel's inner top edge the fixed-height stats
+/// box should start, to sit vertically centered within `panel_inner_height`
+/// (the panel's height minus its own top/bottom border rows) rather than
+/// always hugging the top — so a panel taller than the box's minimum
+/// doesn't leave the box stranded with dead space below it.
+fn box_y_offset(panel_inner_height: u16, box_height: u16) -> u16 {
+    panel_inner_height.saturating_sub(box_height) / 2
+}
+
+/// Formats one direction's history as a multi-row braille graph scaled
+/// against `top`, `rows` tall. `invert` picks which edge of `rows` is the
+/// baseline (see [`braille_graph_rows`]): `false` for download (baseline
+/// at the bottom of its region, i.e. the shared centerline, growing up
+/// toward the panel's top border) and `true` for upload (baseline at the
+/// top of its region, also the centerline, growing down toward the
+/// panel's bottom border).
+fn direction_graph_lines(
+    history: &VecDeque<f64>,
+    top: f64,
+    width: u16,
+    rows: u16,
+    invert: bool,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let percentages: Vec<f64> = recent_samples(history, width as usize)
         .into_iter()
         .map(|sample| percentage_of_top(sample, top))
         .collect();
-    Line::from(braille_graph(&percentages, theme))
+    braille_graph_rows(&percentages, rows, invert, theme)
 }
 
 /// Renders the "net" panel: current/top/total + a history graph, for
@@ -205,8 +272,22 @@ impl Component for NetComponent {
         Ok(None)
     }
 
-    /// Draws a bordered "net" block: a label+current/top/total line and a
-    /// history graph line, for download then upload.
+    /// Draws a bordered "net" block: its body split evenly into a
+    /// download half (top) and upload half (bottom), each a multi-row
+    /// braille graph anchored at the shared centerline and growing
+    /// outward toward the panel's own border (see
+    /// [`direction_graph_lines`]), right-aligned so the newest sample
+    /// stays flush against the right edge even before history fills up
+    /// (matching `processes.rs`'s CPU sparkline convention) — plus a
+    /// floating download/upload stats box (current, top and total, each
+    /// direction) overlaid near the panel's right edge, matching real
+    /// btop's net panel. `download`/`upload` are the box's own
+    /// top/bottom border titles (its content is just the 3 stat rows per
+    /// direction), echoing how the panel's own border carries its
+    /// `numbered_title`. The box keeps its own fixed height but is
+    /// vertically centered in the panel (see [`box_y_offset`]), so a
+    /// panel taller than the box's minimum doesn't strand it against the
+    /// top border. The box is skipped on a panel too narrow to fit it.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
         let block = Block::default()
             .title_top(numbered_title(NUMBER, "net").alignment(Alignment::Left))
@@ -218,23 +299,65 @@ impl Component for NetComponent {
             )))
             .border_type(BorderType::Rounded);
 
-        // -2 for the left/right border columns the block's inner area excludes.
-        let width = area.width.saturating_sub(2);
+        let body_area = block.inner(area);
+        frame.render_widget(block, area);
 
-        let lines = vec![
-            speed_line(
-                "Download",
+        let [download_area, upload_area] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Fill(1)]).areas(body_area);
+
+        let down_lines = direction_graph_lines(
+            &self.down_history,
+            self.top_down,
+            download_area.width,
+            download_area.height,
+            false,
+            &self.theme,
+        );
+        frame.render_widget(
+            Paragraph::new(down_lines).alignment(Alignment::Right),
+            download_area,
+        );
+
+        let up_lines = direction_graph_lines(
+            &self.up_history,
+            self.top_up,
+            upload_area.width,
+            upload_area.height,
+            true,
+            &self.theme,
+        );
+        frame.render_widget(
+            Paragraph::new(up_lines).alignment(Alignment::Right),
+            upload_area,
+        );
+
+        if area.width > NET_BOX_WIDTH && area.height > NET_BOX_HEIGHT {
+            let inner_height = area.height.saturating_sub(2);
+            let box_area = Rect {
+                x: area.x + area.width - NET_BOX_WIDTH - 1,
+                y: area.y + 1 + box_y_offset(inner_height, NET_BOX_HEIGHT),
+                width: NET_BOX_WIDTH,
+                height: NET_BOX_HEIGHT,
+            };
+            let box_title_style = Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD);
+            let box_block = Block::default()
+                .title_top(Line::styled("download", box_title_style).alignment(Alignment::Left))
+                .title_bottom(Line::styled("upload", box_title_style).alignment(Alignment::Left))
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(self.theme.net_box));
+            let box_lines = net_box_lines(
                 self.current_down,
                 self.top_down,
                 self.total_down,
-                width,
-            ),
-            graph_line(&self.down_history, self.top_down, width, &self.theme),
-            speed_line("Upload", self.current_up, self.top_up, self.total_up, width),
-            graph_line(&self.up_history, self.top_up, width, &self.theme),
-        ];
+                self.current_up,
+                self.top_up,
+                self.total_up,
+            );
+            frame.render_widget(Paragraph::new(box_lines).block(box_block), box_area);
+        }
 
-        frame.render_widget(Paragraph::new(lines).block(block), area);
         Ok(())
     }
 
@@ -257,6 +380,8 @@ impl Component for NetComponent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
 
     #[test]
     fn row_size_claims_twice_the_flex_weight_of_its_siblings() {
@@ -282,6 +407,32 @@ mod tests {
     #[test]
     fn format_bits_per_sec_converts_bytes_to_bits_and_appends_a_per_second_suffix() {
         assert_eq!(format_bits_per_sec(128.0), "1Kibit/s");
+    }
+
+    #[test]
+    fn padded_row_fills_the_gap_between_prefix_and_suffix_to_reach_width() {
+        assert_eq!(
+            padded_row("▼ Top:", "(3.9Kibit/s)", 20).to_string(),
+            "▼ Top:  (3.9Kibit/s)"
+        );
+    }
+
+    #[test]
+    fn padded_row_leaves_at_least_one_space_when_content_exceeds_width() {
+        assert_eq!(
+            padded_row("▼ Top:", "(3.9Kibit/s)", 5).to_string(),
+            "▼ Top: (3.9Kibit/s)"
+        );
+    }
+
+    #[test]
+    fn box_y_offset_is_zero_when_the_panel_is_exactly_box_height() {
+        assert_eq!(box_y_offset(NET_BOX_HEIGHT, NET_BOX_HEIGHT), 0);
+    }
+
+    #[test]
+    fn box_y_offset_centers_the_box_in_a_taller_panel() {
+        assert_eq!(box_y_offset(NET_BOX_HEIGHT + 4, NET_BOX_HEIGHT), 2);
     }
 
     #[test]
@@ -437,6 +588,188 @@ mod tests {
 
         let corner = terminal.backend().buffer().cell((0, 0)).unwrap();
         assert_eq!(corner.fg, Color::Rgb(0x5c, 0x58, 0x8d));
+    }
+
+    /// Reads `width` cells of row `y` inside the net box (whose top-left
+    /// inner corner is `(box_x, box_y)`), trimmed of trailing padding —
+    /// mirrors `about.rs`'s `row_text` helper.
+    fn box_row_text(terminal: &Terminal<TestBackend>, box_x: u16, box_y: u16, row: u16) -> String {
+        (box_x..box_x + NET_BOX_INNER_WIDTH)
+            .map(|x| {
+                terminal
+                    .backend()
+                    .buffer()
+                    .cell((x, box_y + row))
+                    .unwrap()
+                    .symbol()
+                    .to_string()
+            })
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    #[test]
+    fn draw_anchors_each_direction_s_graph_at_the_centerline_right_aligned() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        // A single sample, 12.5% of top: `sample_levels(12.5, 4)` == 2,
+        // which only fills the baseline row's dot partway (RIGHT_DOTS[2]);
+        // every other row of that direction's 4-row half stays a blank
+        // braille cell (U+2800). With only 1 sample, recent_samples/the
+        // lone-sample path puts it alone at the graph's rightmost column
+        // (proving right-alignment, not left-alignment, during fill-up).
+        let mut component = NetComponent {
+            down_history: VecDeque::from([1.0]),
+            top_down: 8.0,
+            up_history: VecDeque::from([1.0]),
+            top_up: 8.0,
+            ..Default::default()
+        };
+        // Narrow enough that the floating stats box (which needs
+        // `NET_BOX_WIDTH + 1` = 31 columns) is skipped, so it can't
+        // overlap the graph this test is reading.
+        let mut terminal = Terminal::new(TestBackend::new(10, 10)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let rightmost_x = 8; // body_area: x 1..=8 inside the panel's border.
+        let blank = char::from_u32(0x2800).unwrap().to_string();
+        let partial = char::from_u32(0x28A0).unwrap().to_string();
+
+        // Download's region is rows y=1..=4 (top half): baseline at the
+        // *bottom* (y=4, touching the shared centerline), growing upward.
+        for y in 1..=3 {
+            assert_eq!(buffer.cell((rightmost_x, y)).unwrap().symbol(), blank);
+        }
+        assert_eq!(buffer.cell((rightmost_x, 4)).unwrap().symbol(), partial);
+
+        // Upload's region is rows y=5..=8 (bottom half): baseline at the
+        // *top* (y=5, touching the shared centerline), growing downward.
+        assert_eq!(buffer.cell((rightmost_x, 5)).unwrap().symbol(), partial);
+        for y in 6..=8 {
+            assert_eq!(buffer.cell((rightmost_x, y)).unwrap().symbol(), blank);
+        }
+    }
+
+    #[test]
+    fn draw_renders_download_upload_titles_on_the_box_border_and_stats_inside() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = NetComponent {
+            current_down: 1024.0,
+            top_down: 2048.0,
+            total_down: 3 * 1024 * 1024,
+            current_up: 512.0,
+            top_up: 1024.0 * 1024.0,
+            total_up: 500 * 1024,
+            ..Default::default()
+        };
+        let area_width = 40;
+        let mut terminal = Terminal::new(TestBackend::new(area_width, NET_PANEL_HEIGHT)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        // Box inner content starts 1 column/row inside its own border, which
+        // itself starts 1 column/row inside the panel's own right/top border.
+        let box_x = area_width - NET_BOX_WIDTH;
+        let box_border_y = 1;
+        let box_y = box_border_y + 1;
+
+        assert!(box_row_text(&terminal, box_x, box_border_y, 0).starts_with("download"));
+        assert_eq!(
+            box_row_text(&terminal, box_x, box_y, 0),
+            "▼ 1KiB/s (8Kibit/s)"
+        );
+        assert_eq!(
+            box_row_text(&terminal, box_x, box_y, 1),
+            format!(
+                "▼ Top:{}(16Kibit/s)",
+                " ".repeat(
+                    (NET_BOX_INNER_WIDTH as usize)
+                        - "▼ Top:".chars().count()
+                        - "(16Kibit/s)".chars().count()
+                )
+            )
+        );
+        assert_eq!(
+            box_row_text(&terminal, box_x, box_y, 2),
+            format!(
+                "▼ Total:{}3MiB",
+                " ".repeat(
+                    (NET_BOX_INNER_WIDTH as usize) - "▼ Total:".chars().count() - "3MiB".len()
+                )
+            )
+        );
+        assert_eq!(box_row_text(&terminal, box_x, box_y, 3), "");
+        assert_eq!(
+            box_row_text(&terminal, box_x, box_y, 4),
+            "▲ 512B/s (4Kibit/s)"
+        );
+        assert!(
+            box_row_text(&terminal, box_x, box_border_y, NET_BOX_HEIGHT - 1).starts_with("upload")
+        );
+    }
+
+    #[test]
+    fn draw_renders_the_box_s_download_and_upload_titles_white_and_bold() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = NetComponent::default();
+        let area_width = 40;
+        let mut terminal = Terminal::new(TestBackend::new(area_width, NET_PANEL_HEIGHT)).unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let box_x = area_width - NET_BOX_WIDTH;
+        let download_cell = terminal.backend().buffer().cell((box_x, 1)).unwrap();
+        let upload_cell = terminal
+            .backend()
+            .buffer()
+            .cell((box_x, 1 + NET_BOX_HEIGHT - 1))
+            .unwrap();
+
+        assert_eq!(download_cell.fg, Color::White);
+        assert!(download_cell.modifier.contains(Modifier::BOLD));
+        assert_eq!(upload_cell.fg, Color::White);
+        assert!(upload_cell.modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn draw_centers_the_box_vertically_in_a_panel_taller_than_its_minimum() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut component = NetComponent::default();
+        let area_width = 40;
+        let extra_height = 4;
+        let mut terminal = Terminal::new(TestBackend::new(
+            area_width,
+            NET_PANEL_HEIGHT + extra_height,
+        ))
+        .unwrap();
+
+        terminal
+            .draw(|frame| component.draw(frame, frame.area()).unwrap())
+            .unwrap();
+
+        let box_x = area_width - NET_BOX_WIDTH;
+        let box_border_y = 1 + extra_height / 2;
+
+        assert!(box_row_text(&terminal, box_x, box_border_y, 0).starts_with("download"));
+        assert!(
+            box_row_text(&terminal, box_x, box_border_y, NET_BOX_HEIGHT - 1).starts_with("upload")
+        );
     }
 
     #[test]

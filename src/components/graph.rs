@@ -1,6 +1,6 @@
 use crate::config::Theme;
 use ratatui::style::{Color, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 
 /// `color`'s `(r, g, b)` components, if it's an RGB color — the only
 /// variant [`interpolate`] can blend between (a named/indexed color has
@@ -97,6 +97,25 @@ fn dot_height(pct: f64) -> usize {
     ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round().max(1.0) as usize
 }
 
+/// `pct`'s total filled vertical levels out of `rows * 4` — [`dot_height`]'s
+/// single-row 0..=4 scale, generalized to a bar chart spanning `rows` text
+/// rows (`rows == 1` reduces to exactly [`dot_height`]'s value). Still
+/// shows at least 1 level for any `pct`, including 0, matching
+/// [`dot_height`]'s own "show a dot at 0% too" floor.
+fn sample_levels(pct: f64, rows: u16) -> usize {
+    let max_levels = rows as f64 * 4.0;
+    ((pct / 100.0).clamp(0.0, 1.0) * max_levels)
+        .round()
+        .max(1.0) as usize
+}
+
+/// One row's dot height (0..=4, a [`LEFT_DOTS`]/[`RIGHT_DOTS`] index) out
+/// of a sample's total `levels`, for the row `row_from_baseline` rows away
+/// from the baseline row (0 = the baseline row itself).
+fn dot_height_at_level(levels: usize, row_from_baseline: u16) -> usize {
+    levels.saturating_sub(row_from_baseline as usize * 4).min(4)
+}
+
 /// A character's color: `theme.meter_bg` at-or-below 1%, the same
 /// red-green gradient as [`block_bar`] from just above 1% up to
 /// 100%-and-beyond (low is green, high is alarming red, matching
@@ -149,6 +168,82 @@ pub fn braille_graph(history: &[f64], theme: &Theme) -> Vec<Span<'static>> {
         .collect()
 }
 
+/// The multi-row analog of [`braille_graph`]: spreads each sample's
+/// percentage across `rows` text rows (`rows * 4` total vertical levels
+/// via [`sample_levels`], instead of [`dot_height`]'s fixed 4) instead of
+/// just one. `invert` picks which end is the baseline row (the one
+/// filled first as a sample's percentage rises from 0): `false` puts it
+/// at the *last* returned row (bottom), `true` at the *first* (top) —
+/// either way the rest of the rows fill outward from there. Same
+/// pairing/coloring rules as `braille_graph` (2 samples/char, anchored to
+/// the newest sample, colored by each character's average pct),
+/// reapplied once per row. Returns an empty `Vec` for `rows == 0`.
+pub fn braille_graph_rows(
+    history: &[f64],
+    rows: u16,
+    invert: bool,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    if rows == 0 {
+        return Vec::new();
+    }
+
+    let levels: Vec<usize> = history
+        .iter()
+        .map(|&pct| sample_levels(pct, rows))
+        .collect();
+
+    (0..rows)
+        .map(|printed_row| {
+            let row_from_baseline = if invert {
+                printed_row
+            } else {
+                rows - 1 - printed_row
+            };
+            Line::from(braille_row_spans(
+                history,
+                &levels,
+                row_from_baseline,
+                theme,
+            ))
+        })
+        .collect()
+}
+
+/// One row's worth of [`braille_graph_rows`] output: identical pairing
+/// structure to [`braille_graph`], but each dot height comes from
+/// [`dot_height_at_level`] (row-local) instead of [`dot_height`] (whole
+/// sample), while each character's color still uses the sample(s)' real
+/// percentage, unaffected by which row is being drawn.
+fn braille_row_spans(
+    history: &[f64],
+    levels: &[usize],
+    row_from_baseline: u16,
+    theme: &Theme,
+) -> Vec<Span<'static>> {
+    let (lone, rest_history, rest_levels) = if history.len() % 2 == 1 {
+        let right = RIGHT_DOTS[dot_height_at_level(levels[0], row_from_baseline)];
+        let ch = char::from_u32(0x2800 | right as u32).unwrap();
+        (
+            Some(colored_dot(ch, history[0], theme)),
+            &history[1..],
+            &levels[1..],
+        )
+    } else {
+        (None, history, levels)
+    };
+    lone.into_iter()
+        .chain(rest_history.chunks(2).zip(rest_levels.chunks(2)).map(
+            |(history_pair, levels_pair)| {
+                let left = LEFT_DOTS[dot_height_at_level(levels_pair[0], row_from_baseline)];
+                let right = RIGHT_DOTS[dot_height_at_level(levels_pair[1], row_from_baseline)];
+                let ch = char::from_u32(0x2800 | left as u32 | right as u32).unwrap();
+                colored_dot(ch, (history_pair[0] + history_pair[1]) / 2.0, theme)
+            },
+        ))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +293,86 @@ mod tests {
 
     fn graph_text(graph: &[Span]) -> String {
         graph.iter().map(|span| span.content.as_ref()).collect()
+    }
+
+    fn line_text(line: &Line) -> String {
+        graph_text(&line.spans)
+    }
+
+    #[test]
+    fn braille_graph_rows_with_one_row_matches_braille_graph() {
+        let theme = test_theme();
+
+        let rows = braille_graph_rows(&[0.0, 100.0], 1, false, &theme);
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            line_text(&rows[0]),
+            char::from_u32(0x28F8).unwrap().to_string()
+        );
+    }
+
+    #[test]
+    fn braille_graph_rows_returns_an_empty_vec_for_zero_rows() {
+        let theme = test_theme();
+
+        assert!(braille_graph_rows(&[50.0], 0, false, &theme).is_empty());
+    }
+
+    #[test]
+    fn braille_graph_rows_not_inverted_fills_the_bottom_row_first() {
+        // 50% of 2 rows * 4 levels = 4 levels, exactly filling the bottom
+        // (baseline) row and leaving the top row blank.
+        let theme = test_theme();
+
+        let rows = braille_graph_rows(&[50.0], 2, false, &theme);
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            line_text(&rows[0]),
+            char::from_u32(0x2800).unwrap().to_string()
+        );
+        assert_eq!(
+            line_text(&rows[1]),
+            char::from_u32(0x28B8).unwrap().to_string()
+        );
+    }
+
+    #[test]
+    fn braille_graph_rows_inverted_fills_the_top_row_first() {
+        // Same 50% value, but mirrored: the baseline (and so the first
+        // levels filled) is now the top row, not the bottom.
+        let theme = test_theme();
+
+        let rows = braille_graph_rows(&[50.0], 2, true, &theme);
+
+        assert_eq!(
+            line_text(&rows[0]),
+            char::from_u32(0x28B8).unwrap().to_string()
+        );
+        assert_eq!(
+            line_text(&rows[1]),
+            char::from_u32(0x2800).unwrap().to_string()
+        );
+    }
+
+    #[test]
+    fn braille_graph_rows_shows_a_dot_in_the_baseline_row_even_at_0_percent() {
+        // Matches `braille_graph`'s single-row "0% still shows a dot"
+        // behavior, scaled up: only the baseline row gets that one dot,
+        // every other row stays blank.
+        let theme = test_theme();
+
+        let rows = braille_graph_rows(&[0.0], 2, false, &theme);
+
+        assert_eq!(
+            line_text(&rows[0]),
+            char::from_u32(0x2800).unwrap().to_string()
+        );
+        assert_eq!(
+            line_text(&rows[1]),
+            char::from_u32(0x2880).unwrap().to_string()
+        );
     }
 
     #[test]
