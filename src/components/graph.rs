@@ -51,7 +51,12 @@ const LEFT_DOTS: [u8; 5] = [0x00, 0x40, 0x44, 0x46, 0x47];
 const RIGHT_DOTS: [u8; 5] = [0x00, 0x80, 0xA0, 0xB0, 0xB8];
 
 fn dot_height(pct: f64) -> usize {
-    ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round() as usize
+    let height = ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round() as usize;
+    if height == 0 && pct > 0.0 {
+        1
+    } else {
+        height
+    }
 }
 
 /// Renders a %-over-time history as Braille bar-graph characters, two
@@ -125,6 +130,13 @@ mod tests {
         let graph = braille_graph(&[25.0, 75.0]);
 
         assert_eq!(graph, char::from_u32(0x28F0).unwrap().to_string());
+    }
+
+    #[test]
+    fn braille_graph_shows_a_dot_for_a_very_low_but_nonzero_percentage() {
+        let graph = braille_graph(&[0.5]);
+
+        assert_eq!(graph, char::from_u32(0x2880).unwrap().to_string());
     }
 
     #[test]
