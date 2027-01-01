@@ -94,12 +94,7 @@ const LEFT_DOTS: [u8; 5] = [0x00, 0x40, 0x44, 0x46, 0x47];
 const RIGHT_DOTS: [u8; 5] = [0x00, 0x80, 0xA0, 0xB0, 0xB8];
 
 fn dot_height(pct: f64) -> usize {
-    let height = ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round() as usize;
-    if height == 0 && pct > 0.0 {
-        1
-    } else {
-        height
-    }
+    ((pct / 100.0).clamp(0.0, 1.0) * 4.0).round().max(1.0) as usize
 }
 
 /// A character's color: `theme.meter_bg` at-or-below 1%, the same
@@ -209,9 +204,11 @@ mod tests {
     fn braille_graph_renders_a_full_pair_at_the_extremes() {
         let graph = braille_graph(&[0.0, 100.0], &test_theme());
 
+        // 0x28F8 = LEFT_DOTS[1] | RIGHT_DOTS[4]: even 0% load shows one dot,
+        // matching btop, not a fully blank left side.
         assert_eq!(
             graph_text(&graph),
-            char::from_u32(0x28B8).unwrap().to_string()
+            char::from_u32(0x28F8).unwrap().to_string()
         );
     }
 
